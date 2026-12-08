@@ -1,5 +1,14 @@
 # @eventferry/all
 
+## 3.3.5
+
+### Patch Changes
+
+- Updated dependencies [4c601a3]
+  - @eventferry/postgres@3.3.5
+  - @eventferry/kafka@3.5.3
+  - @eventferry/kafka-iam@0.2.4
+
 ## 3.3.4
 
 ### Patch Changes
