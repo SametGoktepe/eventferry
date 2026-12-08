@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxStore, Publisher } from "@eventferry/core";
 import {
   MysqlBinlogRelay,
@@ -67,6 +67,12 @@ async function start(binlog: BinlogReplicationConfig) {
 }
 
 describe("zongji binlog stream", () => {
+  // Resolve the mock once up front: an import() racing a still-pending first
+  // import of a mocked module can get the REAL zongji (seen on slow CI).
+  beforeAll(async () => {
+    await import("@vlasky/zongji");
+  });
+
   beforeEach(() => {
     FakeZongJi.last = null;
     FakeZongJi.autoReady = true;
@@ -78,7 +84,7 @@ describe("zongji binlog stream", () => {
     const p = start(BASE).then(() => {
       resolved = true;
     });
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => expect(FakeZongJi.last).not.toBeNull());
     expect(resolved).toBe(false);
     FakeZongJi.last!.fireReady();
     await p;
