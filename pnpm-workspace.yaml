@@ -13,6 +13,20 @@ packages:
 #   ajv     → GHSA-2g4f-4pwh-qvx6               (@kafkajs/confluent-schema-registry)
 #   esbuild → GHSA-g7r4-m6w7-qqqr               (vite/vitest dep — Windows dev-server only)
 #
+# Tracked alerts (as of 2026-12):
+#   undici  → floor raised to 8.12.2             (testcontainers chain)
+#   glob    → floor raised to 14.0.6             (archiver/testcontainers chain)
+#   tar     → 8.0.2; @mapbox/node-pre-gyp@2.0.3 (latest) still pins ^7. Only
+#             reached via @confluentinc/kafka-javascript, whose install
+#             script is disabled below, so node-pre-gyp never unpacks a tarball.
+#   The next three are auto-installed peer chains `pnpm up` will not re-resolve:
+#   fast-xml-parser → 5.12.1; @aws-sdk/xml-builder pins 5.7.3 exactly
+#             (aws-msk-iam-sasl-signer-js chain). Drop once the signer pulls
+#             an xml-builder that no longer depends on it.
+#   mysql2  → 3.23.1 for the @vlasky/zongji@0.6 peer of @eventferry/mysql.
+#   vite    → 7.3.7, held on 7.x: vitest 4 also accepts 8, which a bare
+#             ">=" floor would jump to.
+#
 # NOT overridden:
 #   js-yaml (GHSA-h67p-54hq-rp68) — patched only in 4.2.0+, but the
 #     only consumer in our tree is @changesets/cli's transitive
@@ -28,11 +42,15 @@ packages:
 # Deprecation overrides (no CVE, just noisy pnpm warnings):
 #   glob    → 10.5.0 deprecated; force ≥11        (archiver/testcontainers chain)
 overrides:
-  undici: ">=6.24.0"
+  undici: ">=8.12.2"
   uuid: ">=11.1.1"
   ajv: ">=8.18.0"
   esbuild: ">=0.28.1"
-  glob: ">=11.0.0"
+  glob: ">=14.0.6"
+  tar: ">=8.0.2"
+  fast-xml-parser: ">=5.12.1"
+  mysql2: ">=3.23.1"
+  vite: "^7.3.7"
 
 # pnpm 11 build-script policy (replaces onlyBuiltDependencies/ignoredBuiltDependencies).
 # Every dependency with a lifecycle/postinstall script must be explicitly allowed
