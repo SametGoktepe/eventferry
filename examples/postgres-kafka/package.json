@@ -1,0 +1,22 @@
+{
+  "name": "eventferry-example-postgres-kafka",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@eventferry/core": "^3.4.1",
+    "@eventferry/kafka": "^3.5.2",
+    "@eventferry/postgres": "^3.3.4",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
