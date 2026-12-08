@@ -138,6 +138,43 @@ describe("MysqlBinlogRelay against real MySQL 8 + Redpanda", () => {
     }
   });
 
+  // A second reader with the same replica server-id makes MySQL drop the first,
+  // so this only passes if each relay's serverId reaches zongji.
+  it("runs two relays with different serverIds at once", async () => {
+    const a = await setupStream();
+    const b = await setupStream();
+    await a.relay.start();
+    await b.relay.start();
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      for (const { topic, table } of [a, b]) {
+        const store = new MysqlStore({ pool, table });
+        const conn = await pool.getConnection();
+        try {
+          await conn.beginTransaction();
+          await store.enqueue(conn, {
+            topic,
+            aggregateType: "order",
+            aggregateId: table,
+            payload: { table },
+          });
+          await conn.commit();
+        } finally {
+          conn.release();
+        }
+      }
+
+      const [msgsA, msgsB] = await Promise.all([
+        collectMessages(a.topic, 1),
+        collectMessages(b.topic, 1),
+      ]);
+      expect(msgsA[0]!.key).toBe(a.table);
+      expect(msgsB[0]!.key).toBe(b.table);
+    } finally {
+      await Promise.all([a.relay.stop(), b.relay.stop()]);
+    }
+  });
+
   // Note: failed-publish recovery is exercised by the postgres streaming-relay
   // suite; the recovery code lives in core and is shared, so it doesn't need a
   // MySQL-specific test. Add one if the binlog path ever diverges.
