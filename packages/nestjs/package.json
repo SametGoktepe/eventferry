@@ -1,6 +1,6 @@
 {
   "name": "@eventferry/nestjs",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "NestJS module for the transactional outbox pattern: typed OutboxService enqueue inside your DB transaction, and a relay to Kafka/Redpanda tied to the app lifecycle",
   "type": "module",
   "main": "./dist/index.cjs",
