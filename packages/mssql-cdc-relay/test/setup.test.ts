@@ -16,8 +16,8 @@ describe("createCdcEnablementSql", () => {
       expect(sql).toMatch(/@capture_instance\s*=\s*N'dbo_outbox'/);
     });
 
-    it("references the default-named watermark table", () => {
-      expect(sql).toContain("[dbo].[outbox_cdc_watermark]");
+    it("references the watermark table the waker reads by default", () => {
+      expect(sql).toContain("[eventferry].[cdc_watermark]");
     });
   });
 
@@ -107,11 +107,22 @@ describe("createCdcEnablementSql", () => {
     const sql = createCdcEnablementSql();
 
     it("creates the watermark table with the expected column shape", () => {
-      expect(sql).toContain("CREATE TABLE [dbo].[outbox_cdc_watermark]");
+      expect(sql).toContain("CREATE TABLE [eventferry].[cdc_watermark]");
       // Column can be declared as NVARCHAR(128) NOT NULL PRIMARY KEY (the
       // emitted shape) — match flexibly across word-order variants.
       expect(sql).toMatch(/capture_instance\s+NVARCHAR\(128\)[^,]*PRIMARY KEY/);
-      expect(sql).toMatch(/last_processed_lsn\s+BINARY\(10\)\s+NOT NULL/);
+      expect(sql).toMatch(/last_lsn\s+BINARY\(10\)\s+NOT NULL/);
+    });
+
+    it("creates the watermark schema when it is missing", () => {
+      expect(sql).toMatch(/IF\s+SCHEMA_ID\(N'eventferry'\)\s+IS\s+NULL/);
+      expect(sql).toContain("EXEC(N'CREATE SCHEMA [eventferry]')");
+    });
+
+    it("seeds the capture instance's row from its min LSN, once", () => {
+      expect(sql).toMatch(
+        /INSERT INTO \[eventferry\]\.\[cdc_watermark\] \(capture_instance, last_lsn\)\s+SELECT N'dbo_outbox', sys\.fn_cdc_get_min_lsn\(N'dbo_outbox'\)\s+WHERE NOT EXISTS/,
+      );
     });
   });
 
@@ -133,7 +144,7 @@ describe("createCdcEnablementSql", () => {
 
     it("guards watermark table creation with IF OBJECT_ID(...) IS NULL", () => {
       expect(sql).toMatch(
-        /IF\s+OBJECT_ID\(\s*N'\[dbo\]\.\[outbox_cdc_watermark\]'[^)]*\)\s+IS\s+NULL/i,
+        /IF\s+OBJECT_ID\(\s*N'\[eventferry\]\.\[cdc_watermark\]'[^)]*\)\s+IS\s+NULL/i,
       );
     });
 

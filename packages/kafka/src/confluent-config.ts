@@ -129,6 +129,23 @@ export function buildConfluentClientConfig(
   return { kafkaJS, librdkafka };
 }
 
+/**
+ * Producer-level `kafkaJS` config. The confluent compat layer rejects
+ * `acks` / `compression` on `send()` (ERR__INVALID_ARG), so they live here.
+ */
+export function buildConfluentProducerConfig(
+  opts: ProducerBehaviorConfig,
+  transactionalId?: string,
+): Record<string, unknown> {
+  const { compression } = opts;
+  return {
+    idempotent: opts.idempotent ?? true,
+    acks: opts.acks ?? -1,
+    ...(compression && compression !== "none" ? { compression } : {}),
+    ...(transactionalId ? { transactionalId } : {}),
+  };
+}
+
 function isTlsConfig(v: unknown): v is TlsConfig {
   return typeof v === "object" && v !== null;
 }

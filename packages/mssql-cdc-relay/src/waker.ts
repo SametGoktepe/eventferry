@@ -478,6 +478,11 @@ ELSE IF @from IS NOT NULL AND @from < @min
 BEGIN
     SET @retention_overrun = 1;
     SET @effective_from = @min;
+    -- Clamp the stored watermark too: the later compare-and-set uses
+    -- effective_from as prior, and the overrun is then reported only once.
+    UPDATE ${this.watermarkSchemaBracketed}.${this.watermarkTableBracketed}
+    SET    last_lsn = @min, updated_at = SYSUTCDATETIME()
+    WHERE  capture_instance = @ci AND last_lsn = @from;
 END;
 
 SELECT
