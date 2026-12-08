@@ -1,0 +1,74 @@
+{
+  "name": "@eventferry/nestjs",
+  "version": "0.0.0",
+  "description": "NestJS module for the transactional outbox pattern: typed OutboxService enqueue inside your DB transaction, and a relay to Kafka/Redpanda tied to the app lifecycle",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test-d.json"
+  },
+  "keywords": [
+    "nestjs",
+    "nestjs-module",
+    "nest",
+    "outbox",
+    "outbox-pattern",
+    "transactional-outbox",
+    "kafka",
+    "redpanda",
+    "postgres",
+    "mysql",
+    "mssql",
+    "event-driven",
+    "event-publishing",
+    "nodejs",
+    "typescript"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SametGoktepe/eventferry.git",
+    "directory": "packages/nestjs"
+  },
+  "homepage": "https://github.com/SametGoktepe/eventferry/tree/main/packages/nestjs#readme",
+  "bugs": "https://github.com/SametGoktepe/eventferry/issues",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@eventferry/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0",
+    "@nestjs/core": "^10.0.0 || ^11.0.0 || ^12.0.0"
+  },
+  "devDependencies": {
+    "@eventferry/core": "workspace:*",
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.12"
+  }
+}
