@@ -56,6 +56,8 @@ export interface ReplicationStreamHandlers {
   onInsert: (insert: DecodedInsert) => void;
   onCommit: (lsn: string) => void | Promise<void>;
   onError: (err: Error) => void;
+  /** Server keepalive that requests a reply (else wal_sender_timeout drops us). */
+  onKeepalive: (lsn: string) => void | Promise<void>;
 }
 
 /** The WAL source the streaming relay consumes. Implemented over
@@ -91,6 +93,9 @@ export class PostgresStreamingRelay {
   private stream: ReplicationStream | null = null;
   private buffer: DecodedInsert[] = [];
   private tail: Promise<void> = Promise.resolve();
+  private inFlight = 0;
+  private batchFailed = false;
+  private lastAckedLsn = "0/0";
   private running = false;
 
   constructor(opts: PostgresStreamingRelayOptions) {
@@ -129,6 +134,7 @@ export class PostgresStreamingRelay {
       onCommit: (lsn) => {
         const batch = this.buffer;
         this.buffer = [];
+        this.inFlight++;
         this.tail = this.tail.then(() => this.processBatch(batch, lsn));
         return this.tail;
       },
@@ -136,6 +142,7 @@ export class PostgresStreamingRelay {
         this.log.error("replication stream error", { error: err.message });
         this.hooks.onError?.(err);
       },
+      onKeepalive: (lsn) => this.answerKeepalive(lsn),
     });
     this.log.info("streaming relay started", { slot: this.replication.slot });
   }
@@ -147,6 +154,18 @@ export class PostgresStreamingRelay {
     await this.tail; // drain any in-flight batch
     await this.retryRelay.stop(); // stops the loop + disconnects publisher
     this.log.info("streaming relay stopped");
+  }
+
+  /**
+   * Reply to a server keepalive. When nothing is buffered, in flight or failed,
+   * confirm the keepalive LSN so the slot (and WAL retention) advances while
+   * the outbox is idle; otherwise re-send the last acknowledged LSN.
+   */
+  private async answerKeepalive(lsn: string): Promise<void> {
+    const idle =
+      this.buffer.length === 0 && this.inFlight === 0 && !this.batchFailed;
+    if (idle) this.lastAckedLsn = lsn;
+    await this.stream?.acknowledge(this.lastAckedLsn);
   }
 
   /** Build the WAL stream. Overridable as a test seam. */
@@ -163,14 +182,18 @@ export class PostgresStreamingRelay {
         await this.publishChunk(batch.slice(i, i + this.batchSize));
       }
       await this.stream?.acknowledge(lsn);
+      this.lastAckedLsn = lsn;
     } catch (err) {
       // A failure here (e.g. a DB write while demoting) must NOT advance the
       // LSN: the commit is re-streamed and re-published on reconnect.
+      this.batchFailed = true;
       const error = err instanceof Error ? err : new Error(String(err));
       this.log.error("streaming batch failed; not acknowledging", {
         error: error.message,
       });
       this.hooks.onError?.(error);
+    } finally {
+      this.inFlight--;
     }
   }
 
@@ -233,6 +256,15 @@ function createPgLogicalStream(config: ReplicationConfig): ReplicationStream {
           void handlers.onCommit(lsn);
         }
       });
+      service.on(
+        "heartbeat",
+        (lsn: string, _timestamp: number, shouldRespond: boolean) => {
+          if (!shouldRespond || stopped) return;
+          Promise.resolve(handlers.onKeepalive(lsn)).catch((e: Error) =>
+            handlers.onError(e),
+          );
+        },
+      );
       service.on("error", (err: Error) => {
         if (stopped) return;
         handlers.onError(err);
