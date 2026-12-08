@@ -1,0 +1,74 @@
+{
+  "name": "eventferry",
+  "version": "1.0.0",
+  "description": "Transactional outbox for Node.js & TypeScript — write your data and your events in one transaction, publish to Kafka/Redpanda from PostgreSQL, MySQL/MariaDB or SQL Server. Alias of @eventferry/all.",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "outbox",
+    "outbox-pattern",
+    "transactional-outbox",
+    "dual-write",
+    "event-driven",
+    "event-driven-architecture",
+    "event-publishing",
+    "cdc",
+    "change-data-capture",
+    "kafka",
+    "redpanda",
+    "postgres",
+    "postgresql",
+    "mysql",
+    "mariadb",
+    "mssql",
+    "sql-server",
+    "azure-sql",
+    "msk",
+    "aws-msk-iam",
+    "schema-registry",
+    "microservices",
+    "distributed-systems",
+    "reliable-messaging",
+    "at-least-once",
+    "nodejs",
+    "typescript",
+    "eventferry"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SametGoktepe/eventferry.git",
+    "directory": "packages/eventferry"
+  },
+  "homepage": "https://github.com/SametGoktepe/eventferry#readme",
+  "bugs": "https://github.com/SametGoktepe/eventferry/issues",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@eventferry/all": "workspace:*"
+  },
+  "devDependencies": {
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2"
+  }
+}

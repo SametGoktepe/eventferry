@@ -1,5 +1,5 @@
 {
-  "name": "eventferry",
+  "name": "eventferry-monorepo",
   "version": "0.1.0",
   "private": true,
   "description": "Transactional outbox toolkit for Postgres + Kafka/Redpanda",

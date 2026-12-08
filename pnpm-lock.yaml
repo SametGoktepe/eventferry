@@ -81,6 +81,19 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(yaml@2.9.0))
 
+  packages/eventferry:
+    dependencies:
+      '@eventferry/all':
+        specifier: workspace:*
+        version: link:../all
+    devDependencies:
+      tsup:
+        specifier: ^8.3.5
+        version: 8.5.1(postcss@8.5.34)(typescript@5.9.3)(yaml@2.9.0)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
   packages/integration:
     devDependencies:
       '@eventferry/core':
