@@ -1,7 +1,7 @@
 {
   "name": "@eventferry/mysql",
   "version": "3.4.0",
-  "description": "MySQL / MariaDB store for @eventferry (polling + SKIP LOCKED claim)",
+  "description": "MySQL / MariaDB transactional outbox store for eventferry (polling + SKIP LOCKED claim)",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

@@ -1,7 +1,7 @@
 {
   "name": "@eventferry/schema-registry",
   "version": "3.4.1",
-  "description": "Confluent Schema Registry serializer for @eventferry (Avro/Protobuf/JSON Schema)",
+  "description": "Confluent Schema Registry serializer for the eventferry transactional outbox (Avro/Protobuf/JSON Schema)",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

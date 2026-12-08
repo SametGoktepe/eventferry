@@ -61,13 +61,13 @@ brokers actually need:
 ## Naming convention
 
 Because Postgres support shipped first, its exports are **flat** (`PostgresStore`,
-`createListenNotifyWaker`, …). Later adapters are **prefixed** to avoid name
+`PostgresNotifyWaker`, …). Later adapters are **prefixed** to avoid name
 collisions when you import them side-by-side from `@eventferry/all`:
 
 | Adapter | Exports look like |
 | --- | --- |
-| Postgres | `PostgresStore`, `createListenNotifyWaker` (flat — no prefix) |
-| MySQL | `MysqlStore`, `MysqlPollingWaker`, … (`Mysql*` prefix) |
+| Postgres | `PostgresStore`, `PostgresNotifyWaker` (flat — no prefix) |
+| MySQL | `MysqlStore`, `MysqlBinlogRelay`, … (`Mysql*` prefix) |
 | MSSQL | `MssqlStore`, `MssqlServiceBrokerWaker`, `MssqlCdcWaker`, … (`Mssql*` prefix) |
 
 If you want the **unprefixed** names (e.g. `Store` or `Waker` inside an

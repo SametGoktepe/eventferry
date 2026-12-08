@@ -1,7 +1,7 @@
 {
   "name": "@eventferry/postgres",
   "version": "3.3.5",
-  "description": "PostgreSQL store for @eventferry (polling + lock-free claim)",
+  "description": "PostgreSQL transactional outbox store for eventferry (polling + lock-free claim)",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

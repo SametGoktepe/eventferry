@@ -1,7 +1,7 @@
 {
   "name": "@eventferry/core",
   "version": "3.4.1",
-  "description": "DB- and broker-agnostic core for the transactional outbox pattern",
+  "description": "Transactional outbox for Node.js & TypeScript — DB- and broker-agnostic core of eventferry (relay, retries, dead-lettering)",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
