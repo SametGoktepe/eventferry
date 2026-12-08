@@ -31,6 +31,10 @@ eventferry is MIT-licensed and developed at https://github.com/SametGoktepe/even
 - [@eventferry/schema-registry](https://www.npmjs.com/package/@eventferry/schema-registry): Confluent Schema Registry serializer producing the Confluent wire format for **Avro, Protobuf, or JSON Schema**. Subject naming strategies (`TopicNameStrategy` default + `RecordNameStrategy` + `TopicRecordNameStrategy`), basic and bearer auth (callable token for rotation), Avro key serialization via `serializeKey`, and `autoRegister: false` for production registries managed out-of-band.
 - [@eventferry/kafka-iam](https://www.npmjs.com/package/@eventferry/kafka-iam): AWS MSK IAM helper. `createMskIamSasl({ region })` returns a ready-to-use SASL/OAUTHBEARER block backed by AWS SigV4. Process-local token cache with configurable refresh-ahead, concurrent-refresh dedup, transient-failure recovery, named profile + assumed-role support.
 
+### Frameworks
+
+- [@eventferry/nestjs](https://www.npmjs.com/package/@eventferry/nestjs): NestJS module for the transactional outbox. `EventferryModule.forRoot()` / `forRootAsync()` wires a store (`PostgresStore`, `MysqlStore` or `MssqlStore`), a typed registry and a `Relay` with a publisher such as `KafkaPublisher`. Global module; injectable `OutboxService<Registry, Tx>` for typed, validated `enqueue` inside the caller's own DB transaction. The relay starts on `onApplicationBootstrap` and drains on `beforeApplicationShutdown`, before DB pools close. `@nestjs/common` and `@nestjs/core` 10-12 are peer dependencies.
+
 ### Meta
 
 - [@eventferry/all](https://www.npmjs.com/package/@eventferry/all): meta-package that installs and re-exports **every** `@eventferry/*` package — core + postgres + mysql + mssql + mssql-cdc-relay + kafka + kafka-iam + schema-registry. The optional native peers (`pg`, `mysql2`, `mssql`, `kafkajs` or `@confluentinc/kafka-javascript`, `@kafkajs/confluent-schema-registry`, `aws-msk-iam-sasl-signer-js`) are still optional peer dependencies — install only the ones for the engines and brokers you use.

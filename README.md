@@ -110,6 +110,7 @@ flowchart LR
 | [`@eventferry/kafka`](./packages/kafka) | [![npm](https://img.shields.io/npm/v/@eventferry/kafka.svg?label=)](https://www.npmjs.com/package/@eventferry/kafka) | Kafka / Redpanda publisher over `kafkajs` or `confluent`: DLQ routing, typed TLS / SASL, EOS, `healthCheck()`, consumer helpers. |
 | [`@eventferry/kafka-iam`](./packages/kafka-iam) | [![npm](https://img.shields.io/npm/v/@eventferry/kafka-iam.svg?label=)](https://www.npmjs.com/package/@eventferry/kafka-iam) | AWS MSK IAM (SASL/OAUTHBEARER) auth provider for the publisher. |
 | [`@eventferry/schema-registry`](./packages/schema-registry) | [![npm](https://img.shields.io/npm/v/@eventferry/schema-registry.svg?label=)](https://www.npmjs.com/package/@eventferry/schema-registry) | Confluent Schema Registry serializer (Avro / Protobuf / JSON Schema). |
+| [`@eventferry/nestjs`](./packages/nestjs) | [![npm](https://img.shields.io/npm/v/@eventferry/nestjs.svg?label=)](https://www.npmjs.com/package/@eventferry/nestjs) | NestJS module: `EventferryModule.forRoot()` / `forRootAsync()`, an injectable typed `OutboxService`, and a relay tied to the app lifecycle. |
 | [`@eventferry/all`](./packages/all) | [![npm](https://img.shields.io/npm/v/@eventferry/all.svg?label=)](https://www.npmjs.com/package/@eventferry/all) | Meta-package that installs and re-exports all of the above from one import. |
 
 Each package has its own README with the full option list and operational notes.
@@ -153,6 +154,7 @@ npm i pg-logical-replication                                          # Postgres
 npm i @vlasky/zongji                                                  # MySQL binlog streaming
 npm i @eventferry/mssql-cdc-relay                                     # SQL Server CDC waker
 npm i @eventferry/kafka-iam aws-msk-iam-sasl-signer-js                # AWS MSK IAM auth
+npm i @eventferry/nestjs                                              # NestJS module
 ```
 
 Prefer a single import? `npm i @eventferry/all` installs every package and re-exports them.
