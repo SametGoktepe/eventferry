@@ -41,6 +41,9 @@ export function newMysqlPool(): mysql.Pool {
     bigNumberStrings: true,
     // Stable date handling for the reaper.
     dateStrings: false,
+    // mysql2 >= 3.23.1 refuses to fetch the RSA key for caching_sha2_password
+    // over plain TCP. The throwaway local container has no TLS, so allow it here.
+    allowPublicKeyRetrieval: true,
   });
 }
 
