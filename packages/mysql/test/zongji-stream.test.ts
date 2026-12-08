@@ -109,6 +109,21 @@ describe("zongji binlog stream", () => {
     expect(zongji.startOpts).not.toHaveProperty("startAtEnd");
   });
 
+  // zongji reads serverId from start() options only; in the constructor it goes
+  // to mysql2 and is ignored, so every reader would register as server-id 1.
+  it("passes an explicit serverId to start(), not the constructor", async () => {
+    const { zongji } = await start({ ...BASE, serverId: 4242 });
+    expect(zongji.startOpts).toMatchObject({ serverId: 4242 });
+    expect(zongji.ctorOpts).not.toHaveProperty("serverId");
+  });
+
+  it("passes a derived serverId to start() when none is configured", async () => {
+    const { zongji } = await start(BASE);
+    expect(zongji.startOpts?.["serverId"]).toEqual(expect.any(Number));
+    expect(zongji.startOpts?.["serverId"]).toBeGreaterThan(1);
+    expect(zongji.ctorOpts).not.toHaveProperty("serverId");
+  });
+
   it("decodes JSON columns once, so a JSON-string payload survives", async () => {
     const inserts: unknown[] = [];
     await streamFor(BASE).start({

@@ -337,7 +337,6 @@ function createZongjiBinlogStream(config: BinlogReplicationConfig): BinlogStream
         port: config.port ?? 3306,
         user: config.user,
         password: config.password,
-        serverId: config.serverId ?? deriveServerId(),
         // JSON columns as text, parsed once by rowToRecord. zongji 0.6 always
         // returns text; 0.7+ returns parsed values unless this is set.
         jsonStrings: true,
@@ -402,6 +401,9 @@ function createZongjiBinlogStream(config: BinlogReplicationConfig): BinlogStream
       const startOpts: Record<string, unknown> = {
         includeEvents: ["tablemap", "writerows", "xid", "rotate", "query"],
         includeSchema: { [config.database]: [table] },
+        // zongji reads serverId only from start() options (constructor options go
+        // to mysql2, which ignores it), else every reader registers as id 1.
+        serverId: config.serverId ?? deriveServerId(),
       };
       if (config.startPosition) {
         startOpts["filename"] = config.startPosition.filename;
