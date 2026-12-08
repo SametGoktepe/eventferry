@@ -11,7 +11,7 @@ eventferry is MIT-licensed and developed at https://github.com/SametGoktepe/even
 ## Docs
 
 - [README](https://github.com/SametGoktepe/eventferry/blob/main/README.md): full overview, quick start, features, comparison to alternatives (Debezium, pg-boss, custom outbox, naive post-commit publish), FAQ, and usage examples.
-- [Wiki](https://github.com/SametGoktepe/eventferry/wiki): 23-page reference covering Getting Started, Core Concepts, every adapter (Postgres / MySQL / MSSQL / Kafka Publisher), Schema Registry, Authentication and TLS, AWS MSK IAM, Transactions and EOS, Admin Operations, Observability, Consuming Events, Dead-Letter Queue, Reliability and Error Handling, Operations Guide, Migrations and Upgrades, Troubleshooting, API Reference, FAQ, Roadmap.
+- [Documentation site](https://sametgoktepe.github.io/eventferry/): full guide covering the [transactional outbox in Node.js](https://sametgoktepe.github.io/eventferry/transactional-outbox-nodejs), [getting started](https://sametgoktepe.github.io/eventferry/getting-started), [PostgreSQL to Kafka without Debezium](https://sametgoktepe.github.io/eventferry/postgres-to-kafka), [MySQL binlog to Kafka](https://sametgoktepe.github.io/eventferry/mysql-binlog-to-kafka), [SQL Server CDC to Kafka](https://sametgoktepe.github.io/eventferry/sql-server-cdc-to-kafka), the Kafka publisher, Schema Registry, authentication and TLS, AWS MSK IAM, transactions and EOS, [dead-letter queues](https://sametgoktepe.github.io/eventferry/dead-letter-queue), observability, consuming events, operations, troubleshooting, [API reference](https://sametgoktepe.github.io/eventferry/api-reference), FAQ, and a [comparison with Debezium and other outbox libraries](https://sametgoktepe.github.io/eventferry/eventferry-vs-debezium).
 - [ROADMAP](https://github.com/SametGoktepe/eventferry/blob/main/ROADMAP.md): adapter status matrix and what's planned next.
 - [LICENSE](https://github.com/SametGoktepe/eventferry/blob/main/LICENSE): MIT.
 
@@ -59,5 +59,5 @@ eventferry is MIT-licensed and developed at https://github.com/SametGoktepe/even
 
 - Source: https://github.com/SametGoktepe/eventferry
 - Issues / feature requests: https://github.com/SametGoktepe/eventferry/issues
-- Wiki: https://github.com/SametGoktepe/eventferry/wiki
+- Docs: https://sametgoktepe.github.io/eventferry/
 - npm scope: https://www.npmjs.com/search?q=%40eventferry
