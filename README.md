@@ -166,6 +166,8 @@ Every package ships ESM, CommonJS and TypeScript declarations.
 
 The pattern has three steps: create the table, enqueue inside your transaction, run a relay.
 
+> **Try it in two minutes:** [`examples/postgres-kafka`](./examples/postgres-kafka) runs this end to end with Docker (Postgres + Redpanda): `docker compose up -d --wait && npm install && npm start`.
+
 ### PostgreSQL
 
 ```ts

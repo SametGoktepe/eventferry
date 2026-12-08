@@ -1,5 +1,6 @@
 packages:
   - "packages/*"
+  - "!examples/**" # standalone npm projects that install the published packages
 
 # Transitive dependency overrides — close GitHub Dependabot security alerts
 # without waiting for upstream bumps. Set a MIN version (">=X") so newer
