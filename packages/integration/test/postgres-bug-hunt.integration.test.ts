@@ -212,21 +212,38 @@ describe("PostgresStore — adversarial / bug hunt", () => {
 
   // ── markFailed contract ────────────────────────────────────────────────
 
-  it("markFailed increments attempts atomically (no torn read under concurrent updates)", async () => {
+  it("markFailed increments attempts monotonically across claim → fail cycles", async () => {
+    const table = await freshTable();
+    const store = new PostgresStore({ pool, table });
+    await enqueue(store, "a1", { x: 1 });
+    const due = new Date(Date.now() - 60_000); // immediately re-claimable
+    // As in the relay, every failure follows a claim (failed → processing).
+    let id = "";
+    for (let i = 0; i < 5; i++) {
+      const [r] = await store.claimBatch(10);
+      id = r!.id;
+      await store.markFailed(id, due, "failed");
+    }
+    const { rows } = await pool.query<{ attempts: number }>(
+      `SELECT attempts FROM ${table} WHERE id = $1`,
+      [id],
+    );
+    expect(rows[0]?.attempts).toBe(5);
+  });
+
+  it("a late markFailed cannot resurrect a row that is already done", async () => {
     const table = await freshTable();
     const store = new PostgresStore({ pool, table });
     await enqueue(store, "a1", { x: 1 });
     const [r] = await store.claimBatch(10);
-    const next = new Date(Date.now() + 60_000);
-    // 5 sequential failures: attempts must read 5, monotonic.
-    for (let i = 0; i < 5; i++) {
-      await store.markFailed(r!.id, next, "failed");
-    }
-    const { rows } = await pool.query<{ attempts: number }>(
-      `SELECT attempts FROM ${table} WHERE id = $1`,
+    await store.markDone([r!.id]);
+    await store.markFailed(r!.id, new Date(), "failed");
+    await store.requeue(r!.id, new Date());
+    const { rows } = await pool.query<{ status: number; attempts: number }>(
+      `SELECT status, attempts FROM ${table} WHERE id = $1`,
       [r!.id],
     );
-    expect(rows[0]?.attempts).toBe(5);
+    expect(rows[0]).toEqual({ status: 2, attempts: 0 });
   });
 
   it("markFailed with status 'dead' stops the row from being reclaimed by the reaper", async () => {
