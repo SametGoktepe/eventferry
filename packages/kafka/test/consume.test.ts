@@ -29,6 +29,16 @@ describe("decodeHeaders", () => {
       decodeHeaders({ keep: "yes", drop: undefined, alsoKeep: "yes" }),
     ).toEqual({ keep: "yes", alsoKeep: "yes" });
   });
+
+  it("takes the last value of a repeated header (kafkajs delivers an array)", () => {
+    expect(
+      decodeHeaders({
+        "x-tenant": ["t1", Buffer.from("t2")],
+        "x-trace": [Buffer.from("a"), "b"],
+        empty: [],
+      }),
+    ).toEqual({ "x-tenant": "t2", "x-trace": "b" });
+  });
 });
 
 describe("decode", () => {
@@ -147,6 +157,14 @@ describe("extractTraceContext", () => {
 
   it("reads traceparent from Buffer headers (pre-decode call)", () => {
     const ctx = extractTraceContext({ traceparent: Buffer.from(validTp) });
+    expect(ctx?.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
+  });
+
+  it("reads the last traceparent when the header is repeated", () => {
+    const stale = "00-11111111111111111111111111111111-00f067aa0ba902b7-01";
+    const ctx = extractTraceContext({
+      traceparent: [stale, Buffer.from(validTp)],
+    });
     expect(ctx?.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
   });
 
