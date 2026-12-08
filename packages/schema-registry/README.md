@@ -78,6 +78,8 @@ new SchemaRegistrySerializer({
 
 `recordName` is required for the `RecordName` and `TopicRecordName` strategies — typical implementation reads `${namespace}.${name}` from your avsc.
 
+With several record types on one topic, key `schemas` (and `keySchemas`) by subject rather than by topic: a subject entry wins over the topic entry, and schema ids are cached per subject.
+
 Need full control? Skip the preset and pass an explicit `subject` function:
 
 ```ts

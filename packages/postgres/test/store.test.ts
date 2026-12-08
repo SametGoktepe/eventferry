@@ -181,6 +181,28 @@ describe("PostgresStore.markDone / markFailed", () => {
   });
 });
 
+describe("late acknowledgements", () => {
+  it("markFailed only touches rows still pending or in flight, never a done row", async () => {
+    const pool = new FakeDb();
+    const store = new PostgresStore({ pool });
+    await store.markFailed("1", null, "failed");
+    expect(pool.calls[0]?.text).toMatch(/status IN \(0, 1\)/);
+  });
+
+  it("requeue only touches rows still pending or in flight", async () => {
+    const pool = new FakeDb();
+    const store = new PostgresStore({ pool });
+    await store.requeue("1", new Date());
+    expect(pool.calls[0]?.text).toMatch(/status IN \(0, 1\)/);
+  });
+});
+
+describe("createPublicationSql case folding", () => {
+  it("checks pg_publication for the folded name an unquoted CREATE produces", () => {
+    expect(createPublicationSql("outbox", "Outbox_Pub")).toContain("pubname = 'outbox_pub'");
+  });
+});
+
 describe("table name validation", () => {
   it("rejects unsafe table names", () => {
     expect(

@@ -4,9 +4,11 @@ import { NoopLogger } from "../src/serializer.js";
 import type {
   OutboxRecord,
   OutboxStore,
+  PublishErrorKind,
   PublishResult,
   PublishableMessage,
   Publisher,
+  Serializer,
   Waker,
 } from "../src/types.js";
 
@@ -70,10 +72,7 @@ class FakePublisher implements Publisher {
   disconnects = 0;
   constructor(
     private readonly failIds: Set<string> = new Set(),
-    private readonly errorKindById: Map<
-      string,
-      "retriable" | "fatal" | "poison" | "backpressure" | "quota"
-    > = new Map(),
+    private readonly errorKindById: Map<string, PublishErrorKind> = new Map(),
   ) {}
 
   async connect(): Promise<void> {
@@ -569,5 +568,295 @@ describe("Relay waker", () => {
 
     expect(store.done.sort()).toEqual(["a", "b"]);
     await relay.stop();
+  });
+});
+
+describe("Relay failure isolation", () => {
+  const quiet = new NoopLogger();
+  const flush = () => new Promise((r) => setTimeout(r, 30));
+
+  class PickySerializer implements Serializer {
+    readonly contentType = "application/x-picky";
+    constructor(private readonly badIds: Set<string>) {}
+    serialize(record: OutboxRecord): Buffer {
+      if (this.badIds.has(record.id)) throw new Error("schema rejected");
+      return Buffer.from("ok");
+    }
+  }
+
+  class DlqDownPublisher extends FakePublisher {
+    override async publishToDlq(): Promise<void> {
+      throw new Error("dlq down");
+    }
+  }
+
+  class MarkFailedDownStore extends FakeStore {
+    override async markFailed(): Promise<void> {
+      throw new Error("db down");
+    }
+  }
+
+  it("dead-letters a record that fails to serialize without blocking its batch", async () => {
+    const store = new FakeStore([
+      makeRecord({ id: "1" }),
+      makeRecord({ id: "2" }),
+      makeRecord({ id: "3" }),
+    ]);
+    const pub = new FakePublisher();
+    const relay = new Relay({
+      store,
+      publisher: pub,
+      logger: quiet,
+      serializer: new PickySerializer(new Set(["2"])),
+      dlq: { topic: "dlq" },
+    });
+
+    expect(await relay.tick()).toBe(3);
+
+    expect(pub.published.map((m) => m.recordId)).toEqual(["1", "3"]);
+    expect(store.done.sort()).toEqual(["1", "3"]);
+    expect(store.failed).toEqual([{ id: "2", retryAt: null, status: "dead" }]);
+    // The DLQ copy falls back to the raw JSON payload so triage keeps the data.
+    expect(pub.dlq).toHaveLength(1);
+    expect(pub.dlq[0]!.headers["content-type"]).toBe("application/json");
+    expect(JSON.parse(pub.dlq[0]!.value.toString())).toEqual({ hello: "world" });
+  });
+
+  it("does not call publish when every record in the batch failed to serialize", async () => {
+    const store = new FakeStore([makeRecord({ id: "1" })]);
+    let publishCalls = 0;
+    class CountingPublisher extends FakePublisher {
+      override async publish(m: PublishableMessage[]): Promise<PublishResult[]> {
+        publishCalls++;
+        return super.publish(m);
+      }
+    }
+    const relay = new Relay({
+      store,
+      publisher: new CountingPublisher(),
+      logger: quiet,
+      serializer: new PickySerializer(new Set(["1"])),
+    });
+
+    await relay.tick();
+
+    expect(publishCalls).toBe(0);
+    expect(store.failed).toEqual([{ id: "1", retryAt: null, status: "dead" }]);
+  });
+
+  it("throwing hooks do not skip markDone or failure bookkeeping", async () => {
+    const store = new FakeStore([
+      makeRecord({ id: "1" }),
+      makeRecord({ id: "2", attempts: 4 }), // last attempt → dead
+    ]);
+    const pub = new FakePublisher(new Set(["2"]));
+    const boom = () => {
+      throw new Error("hook broke");
+    };
+    const relay = new Relay({
+      store,
+      publisher: pub,
+      logger: quiet,
+      hooks: {
+        onBatchClaimed: boom,
+        onPublished: boom,
+        onFailed: boom,
+        onDead: boom,
+      },
+    });
+
+    await expect(relay.tick()).resolves.toBe(2);
+
+    expect(store.done).toEqual(["1"]);
+    expect(store.failed).toEqual([{ id: "2", retryAt: null, status: "dead" }]);
+  });
+
+  it("marks successes done before failure bookkeeping that may throw", async () => {
+    const store = new MarkFailedDownStore([
+      makeRecord({ id: "1" }),
+      makeRecord({ id: "2" }),
+    ]);
+    const pub = new FakePublisher(new Set(["2"]));
+    const relay = new Relay({ store, publisher: pub, logger: quiet });
+
+    await expect(relay.tick()).rejects.toThrow("db down");
+
+    expect(store.done).toEqual(["1"]);
+  });
+
+  it("keeps a terminal record retryable when the DLQ publish fails", async () => {
+    const store = new FakeStore([makeRecord({ id: "1" })]);
+    const pub = new DlqDownPublisher(new Set(["1"]), new Map([["1", "poison"]]));
+    const dead: string[] = [];
+    const relay = new Relay({
+      store,
+      publisher: pub,
+      logger: quiet,
+      dlq: { topic: "dlq" },
+      hooks: { onDead: (r) => dead.push(r.id) },
+    });
+    const before = Date.now();
+
+    await relay.tick();
+
+    expect(dead).toEqual([]);
+    expect(store.failed).toHaveLength(1);
+    expect(store.failed[0]!.status).toBe("failed");
+    expect(store.failed[0]!.retryAt!.getTime()).toBeGreaterThan(before);
+  });
+
+  it("treats fenced as terminal like fatal instead of burning the retry budget", async () => {
+    const store = new FakeStore([makeRecord({ id: "1", attempts: 0 })]);
+    const pub = new FakePublisher(new Set(["1"]), new Map([["1", "fenced"]]));
+    const relay = new Relay({
+      store,
+      publisher: pub,
+      logger: quiet,
+      dlq: { topic: "dlq" },
+    });
+
+    await relay.tick();
+
+    expect(store.failed).toEqual([{ id: "1", retryAt: null, status: "dead" }]);
+    expect(pub.dlq).toHaveLength(1);
+  });
+
+  it("a failed start() tears down what started and can be retried", async () => {
+    const pub = new FakePublisher();
+    let wakerStarts = 0;
+    let wakerStops = 0;
+    const waker: Waker = {
+      async start() {
+        wakerStarts++;
+        if (wakerStarts === 1) throw new Error("listen failed");
+      },
+      async stop() {
+        wakerStops++;
+      },
+    };
+    const relay = new Relay({
+      store: new FakeStore([]),
+      publisher: pub,
+      logger: quiet,
+      pollIntervalMs: 5,
+      waker,
+    });
+
+    await expect(relay.start()).rejects.toThrow("listen failed");
+    expect(pub.disconnects).toBe(1);
+    expect(wakerStops).toBe(1); // a half-started waker must not leak its connection
+
+    await relay.start();
+    expect(pub.connects).toBe(2);
+    await relay.stop();
+    expect(pub.disconnects).toBe(2);
+  });
+
+  it("a concurrent start() shares the outcome of the start already in flight", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const waker: Waker = {
+      async start() {
+        await gate;
+        throw new Error("listen failed");
+      },
+      async stop() {},
+    };
+    const relay = new Relay({
+      store: new FakeStore([]),
+      publisher: new FakePublisher(),
+      logger: quiet,
+      waker,
+    });
+    const first = relay.start();
+    const second = relay.start();
+    release();
+    await expect(first).rejects.toThrow("listen failed");
+    await expect(second).rejects.toThrow("listen failed");
+  });
+
+  it("dead-letters without a DLQ copy when no serializer can encode the record", async () => {
+    // BigInt defeats both the configured serializer and the JSON fallback.
+    const store = new FakeStore([makeRecord({ id: "1", payload: { n: 1n } })]);
+    const pub = new FakePublisher();
+    const relay = new Relay({
+      store,
+      publisher: pub,
+      logger: quiet,
+      serializer: new PickySerializer(new Set(["1"])),
+      dlq: { topic: "dlq" },
+    });
+
+    await relay.tick();
+
+    // Retrying cannot help, so it must not loop as "DLQ down" forever.
+    expect(store.failed).toEqual([{ id: "1", retryAt: null, status: "dead" }]);
+    expect(pub.dlq).toHaveLength(0);
+  });
+
+  it("stop() resets state even when teardown throws, so the relay can restart", async () => {
+    let failOnce = true;
+    class BadDisconnectPublisher extends FakePublisher {
+      override async disconnect(): Promise<void> {
+        await super.disconnect();
+        if (failOnce) {
+          failOnce = false;
+          throw new Error("disconnect failed");
+        }
+      }
+    }
+    let closes = 0;
+    class ClosingStore extends FakeStore {
+      async close(): Promise<void> {
+        closes++;
+      }
+    }
+    const pub = new BadDisconnectPublisher();
+    const relay = new Relay({
+      store: new ClosingStore([]),
+      publisher: pub,
+      logger: quiet,
+      pollIntervalMs: 5,
+    });
+
+    await relay.start();
+    await expect(relay.stop()).rejects.toThrow("disconnect failed");
+    expect(closes).toBe(1); // later teardown steps still ran
+
+    await relay.start();
+    expect(pub.connects).toBe(2);
+    await relay.stop();
+  });
+
+  it("keeps polling when the onError hook itself throws", async () => {
+    let calls = 0;
+    const store: OutboxStore = {
+      async claimBatch() {
+        calls++;
+        if (calls === 1) throw new Error("transient db blip");
+        if (calls === 2) return [makeRecord({ id: "1" })];
+        return [];
+      },
+      async markDone() {},
+      async markFailed() {},
+    };
+    const pub = new FakePublisher();
+    const relay = new Relay({
+      store,
+      publisher: pub,
+      logger: quiet,
+      pollIntervalMs: 5,
+      hooks: {
+        onError: () => {
+          throw new Error("hook broke");
+        },
+      },
+    });
+
+    await relay.start();
+    await flush();
+    await expect(relay.stop()).resolves.toBeUndefined();
+
+    expect(pub.published.map((m) => m.recordId)).toContain("1");
   });
 });

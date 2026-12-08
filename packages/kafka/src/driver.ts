@@ -103,7 +103,10 @@ export interface OauthBearerToken {
   value: string;
   /** Principal name. REQUIRED on the confluent driver. */
   principal?: string;
-  /** Lifetime in MILLISECONDS. REQUIRED on the confluent driver. */
+  /**
+   * Absolute expiry in epoch MILLISECONDS (librdkafka `md_lifetime_ms`), e.g.
+   * `Date.now() + 15 * 60_000`, not a duration. REQUIRED on the confluent driver.
+   */
   lifetime?: number;
   /** SASL extensions to send alongside the token (e.g. for OIDC scopes). */
   extensions?: Record<string, string>;

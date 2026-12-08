@@ -58,6 +58,10 @@ export interface PurgeDoneOptions {
 
 const DEFAULT_CLAIM_TIMEOUT_MS = 60_000;
 
+// A late markFailed/requeue (from a relay that stalled past the claim timeout)
+// must not resurrect a row another relay already finished.
+const LIVE_STATUSES = `${OUTBOX_STATUS_CODE.pending}, ${OUTBOX_STATUS_CODE.processing}`;
+
 export class PostgresStore implements OutboxStore {
   private readonly pool: Queryable;
   private readonly table: string;
@@ -190,7 +194,7 @@ export class PostgresStore implements OutboxStore {
          SET status = $2,
              attempts = attempts + 1,
              next_retry_at = $3
-       WHERE id = $1`,
+       WHERE id = $1 AND status IN (${LIVE_STATUSES})`,
       [recordId, code, nextRetryAt],
     );
   }
@@ -207,7 +211,7 @@ export class PostgresStore implements OutboxStore {
          SET status = ${failed},
              claimed_at = NULL,
              next_retry_at = $2
-       WHERE id = $1`,
+       WHERE id = $1 AND status IN (${LIVE_STATUSES})`,
       [recordId, retryAt],
     );
   }

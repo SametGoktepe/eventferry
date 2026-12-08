@@ -91,3 +91,50 @@ const NOOP_SPAN: SpanLike = {
   recordException() {},
   end() {},
 };
+
+/**
+ * Tracing is observability: a tracer that throws must never fail (or, after
+ * the broker acked, duplicate) a publish. Wraps every tracer and span call;
+ * `inject` still receives the tracer's own span object.
+ */
+export function guardTracer(
+  tracer: KafkaTracer,
+  onError: (err: unknown) => void,
+): KafkaTracer {
+  const attempt = (fn: () => void): void => {
+    try {
+      fn();
+    } catch (err) {
+      onError(err);
+    }
+  };
+  const rawSpans = new WeakMap<SpanLike, SpanLike>();
+  const guardSpan = (span: SpanLike): SpanLike => {
+    const guarded: SpanLike = {
+      setAttribute: (k, v) => attempt(() => span.setAttribute(k, v)),
+      setAttributes: (a) => attempt(() => span.setAttributes(a)),
+      setStatus: (s) => attempt(() => span.setStatus(s)),
+      recordException: (e) => attempt(() => span.recordException(e)),
+      end: () => attempt(() => span.end()),
+    };
+    rawSpans.set(guarded, span);
+    return guarded;
+  };
+  const inject = tracer.inject?.bind(tracer);
+  return {
+    startPublishSpan(name, attributes) {
+      try {
+        return guardSpan(tracer.startPublishSpan(name, attributes));
+      } catch (err) {
+        onError(err);
+        return NOOP_SPAN;
+      }
+    },
+    ...(inject
+      ? {
+          inject: (span: SpanLike, headers: Record<string, string>) =>
+            attempt(() => inject(rawSpans.get(span) ?? span, headers)),
+        }
+      : {}),
+  };
+}

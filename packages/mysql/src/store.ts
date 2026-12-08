@@ -213,9 +213,12 @@ export class MysqlStore implements OutboxStore {
         [ids],
       );
 
+      // JSON columns are read as text: mysql2 auto-parses MySQL 8 JSON but
+      // not MariaDB's LONGTEXT alias, and rowToRecord must parse exactly once.
       const [rows] = await conn.query(
         `SELECT id, message_id, aggregate_type, aggregate_id, topic, \`key\`,
-                payload, headers, trace_id, status, attempts, next_retry_at,
+                CAST(payload AS CHAR) AS payload, CAST(headers AS CHAR) AS headers,
+                trace_id, status, attempts, next_retry_at,
                 created_at, processed_at
            FROM \`${this.table}\`
           WHERE id IN (?)
@@ -251,13 +254,14 @@ export class MysqlStore implements OutboxStore {
     status: "failed" | "dead",
   ): Promise<void> {
     const code = OUTBOX_STATUS_CODE[status];
+    const retry = retryAtSql(nextRetryAt);
     await this.pool.query(
       `UPDATE \`${this.table}\`
           SET status = ?,
               attempts = attempts + 1,
-              next_retry_at = ?
-        WHERE id = ?`,
-      [code, nextRetryAt, recordId],
+              next_retry_at = ${retry.sql}
+        WHERE id = ? AND status IN (${LIVE_STATUSES})`,
+      [code, ...retry.values, recordId],
     );
   }
 
@@ -268,13 +272,14 @@ export class MysqlStore implements OutboxStore {
    */
   async requeue(recordId: string, retryAt: Date): Promise<void> {
     const failed = OUTBOX_STATUS_CODE.failed;
+    const retry = retryAtSql(retryAt);
     await this.pool.query(
       `UPDATE \`${this.table}\`
           SET status = ${failed},
               claimed_at = NULL,
-              next_retry_at = ?
-        WHERE id = ?`,
-      [retryAt, recordId],
+              next_retry_at = ${retry.sql}
+        WHERE id = ? AND status IN (${LIVE_STATUSES})`,
+      [...retry.values, recordId],
     );
   }
 
@@ -307,4 +312,19 @@ export class MysqlStore implements OutboxStore {
     }
     return total;
   }
+}
+
+// A late markFailed/requeue (from a relay that stalled past the claim timeout)
+// must not resurrect a row another relay already finished.
+const LIVE_STATUSES = `${OUTBOX_STATUS_CODE.pending}, ${OUTBOX_STATUS_CODE.processing}`;
+
+/**
+ * Express a retry instant as a delay from the server clock. A bound JS Date
+ * goes through mysql2's local-time serialiser while the claim compares with
+ * NOW(3) in the session time zone; the two drift by the TZ offset.
+ */
+function retryAtSql(at: Date | null): { sql: string; values: number[] } {
+  if (!at) return { sql: "NULL", values: [] };
+  const delayUs = Math.max(0, Math.round((at.getTime() - Date.now()) * 1000));
+  return { sql: "DATE_ADD(NOW(3), INTERVAL ? MICROSECOND)", values: [delayUs] };
 }

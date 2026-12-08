@@ -109,6 +109,7 @@ class FakeStream implements BinlogStream {
 
 class TestRelay extends MysqlBinlogRelay {
   public readonly fake: FakeStream;
+  protected override readonly demoteRetryBaseMs = 5;
   constructor(opts: MysqlBinlogRelayOptions, fake: FakeStream) {
     super(opts);
     this.fake = fake;
@@ -213,6 +214,62 @@ describe("MysqlBinlogRelay publishing", () => {
     // side-effect; we don't want to re-stream the same commit endlessly.
     expect(fake.acked).toEqual([pos(300)]);
     await relay.stop();
+  });
+
+  it("demotes the rows of a batch that failed outright, so the retry loop owns them", async () => {
+    const { relay, store, publisher, fake } = buildRelay();
+    publisher.publish = async () => {
+      throw new Error("broker down");
+    };
+    (relay as unknown as { hooks: object }).hooks = { onError: () => {} };
+    await relay.start();
+    await fake.commit(
+      [row({ id: "70", message_id: "m70" }), row({ id: "71", message_id: "m71" })],
+      pos(700),
+    );
+    await flush();
+    expect(store.failed).toEqual([
+      { id: "70", status: "failed" },
+      { id: "71", status: "failed" },
+    ]);
+    expect(fake.acked).toEqual([]);
+    await relay.stop();
+  });
+
+  it("keeps retrying the demotion through a database blip, so no row stays pending", async () => {
+    const { relay, store, publisher, fake } = buildRelay();
+    publisher.publish = async () => {
+      throw new Error("broker down");
+    };
+    let blips = 2;
+    const markFailed = store.markFailed.bind(store);
+    store.markFailed = async (id, retryAt, status) => {
+      if (blips-- > 0) throw new Error("db down");
+      return markFailed(id, retryAt, status);
+    };
+    (relay as unknown as { hooks: object }).hooks = { onError: () => {} };
+    await relay.start();
+    await fake.commit([row({ id: "80", message_id: "m80" })], pos(800));
+    await flush(60);
+    expect(store.failed).toEqual([{ id: "80", status: "failed" }]);
+    await relay.stop();
+  });
+
+  it("stop() does not hang on a demotion that keeps failing", async () => {
+    const { relay, store, publisher, fake } = buildRelay();
+    publisher.publish = async () => {
+      throw new Error("broker down");
+    };
+    store.markFailed = async () => {
+      throw new Error("db down");
+    };
+    (relay as unknown as { hooks: object }).hooks = { onError: () => {} };
+    await relay.start();
+    void fake.commit([row({ id: "81", message_id: "m81" })], pos(810));
+    await flush();
+    const t0 = Date.now();
+    await relay.stop();
+    expect(Date.now() - t0).toBeLessThan(500);
   });
 
   it("does not mark rows done when markPublished=false", async () => {

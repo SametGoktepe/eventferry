@@ -212,6 +212,26 @@ describe("MysqlStore.claimBatch", () => {
     };
   }
 
+  it("reads payload and headers as JSON text, so they are parsed exactly once", async () => {
+    const textRow = {
+      ...sampleRow,
+      payload: JSON.stringify('{"a":1}'), // a payload that is itself a JSON string
+      headers: '{"h":"1"}',
+    };
+    const pool = new FakePool({
+      connectionResponder: claimResponder([{ id: 7 }], [textRow]),
+    });
+    const store = new MysqlStore({ pool });
+
+    const [record] = await store.claimBatch(10);
+
+    const select = pool.connection.calls.find((c) => /message_id/.test(c.sql));
+    expect(select?.sql).toMatch(/CAST\(payload AS CHAR\) AS payload/);
+    expect(select?.sql).toMatch(/CAST\(headers AS CHAR\) AS headers/);
+    expect(record?.payload).toBe('{"a":1}');
+    expect(record?.headers).toEqual({ h: "1" });
+  });
+
   it("uses FOR UPDATE SKIP LOCKED with the head-of-aggregate guard", async () => {
     const pool = new FakePool({
       connectionResponder: claimResponder([{ id: 7 }], [sampleRow]),
@@ -320,26 +340,42 @@ describe("MysqlStore.markFailed", () => {
   it("increments attempts and sets next_retry_at + status", async () => {
     const pool = new FakePool({ poolResponder: () => ({ affectedRows: 1 }) });
     const store = new MysqlStore({ pool });
-    const retryAt = new Date("2026-06-17T10:00:00Z");
+    const retryAt = new Date(Date.now() + 5_000);
     await store.markFailed("42", retryAt, "failed");
 
     const call = pool.calls[0];
     expect(call?.sql).toMatch(/attempts = attempts \+ 1/);
-    expect(call?.values).toEqual([3, retryAt, "42"]); // 3 = failed
+    // next_retry_at is computed server-side from a delay, so the Node and
+    // MySQL session time zones cannot drift apart.
+    expect(call?.sql).toMatch(/next_retry_at = DATE_ADD\(NOW\(3\), INTERVAL \? MICROSECOND\)/);
+    const [code, delayUs, id] = call?.values ?? [];
+    expect(code).toBe(3); // 3 = failed
+    expect(delayUs).toBeGreaterThan(4_000_000);
+    expect(delayUs).toBeLessThanOrEqual(5_000_000);
+    expect(id).toBe("42");
   });
 
   it("uses dead(4) when status='dead'", async () => {
     const pool = new FakePool({ poolResponder: () => ({ affectedRows: 1 }) });
     const store = new MysqlStore({ pool });
     await store.markFailed("42", null, "dead");
-    expect(pool.calls[0]?.values?.[0]).toBe(4);
-    expect(pool.calls[0]?.values?.[1]).toBe(null);
+    expect(pool.calls[0]?.sql).toMatch(/next_retry_at = NULL/);
+    expect(pool.calls[0]?.values).toEqual([4, "42"]);
+  });
+
+  it("only touches rows still pending or in flight, never a finished row", async () => {
+    const pool = new FakePool({ poolResponder: () => ({ affectedRows: 0 }) });
+    const store = new MysqlStore({ pool });
+    await store.markFailed("42", null, "failed");
+    await store.requeue("42", new Date());
+    expect(pool.calls[0]?.sql).toMatch(/status IN \(0, 1\)/);
+    expect(pool.calls[1]?.sql).toMatch(/status IN \(0, 1\)/);
   });
 
   it("requeue puts the row back to failed without bumping attempts", async () => {
     const pool = new FakePool({ poolResponder: () => ({ affectedRows: 1 }) });
     const store = new MysqlStore({ pool });
-    const retryAt = new Date("2026-06-17T10:00:00Z");
+    const retryAt = new Date(Date.now() + 1_000);
     await store.requeue("42", retryAt);
 
     const call = pool.calls[0];
@@ -348,7 +384,8 @@ describe("MysqlStore.markFailed", () => {
     expect(call?.sql).not.toMatch(/attempts/);
     // Resets claimed_at so the reaper doesn't race
     expect(call?.sql).toMatch(/claimed_at = NULL/);
-    expect(call?.values).toEqual([retryAt, "42"]);
+    expect(call?.sql).toMatch(/DATE_ADD\(NOW\(3\), INTERVAL \? MICROSECOND\)/);
+    expect(call?.values?.[1]).toBe("42");
   });
 });
 

@@ -35,6 +35,22 @@ export interface RelayOptions {
   waker?: Waker;
 }
 
+// Retrying cannot help these: the producer or the record itself is broken.
+// A fenced result only reaches the relay after the publisher's own recovery.
+const TERMINAL_KINDS: ReadonlySet<PublishErrorKind | undefined> = new Set([
+  "fatal",
+  "poison",
+  "fenced",
+]);
+
+// A record the configured serializer rejects still reaches the DLQ as raw JSON.
+const DLQ_FALLBACK_SERIALIZER = new JsonSerializer();
+
+interface Unserializable {
+  record: OutboxRecord;
+  error: Error;
+}
+
 const DEFAULT_RETRY: RetryConfig = {
   maxAttempts: 5,
   strategy: "exponential",
@@ -65,6 +81,7 @@ export class Relay {
   private running = false;
   private stopping = false;
   private loopPromise: Promise<void> | null = null;
+  private startPromise: Promise<void> | null = null;
 
   // Interruptible idle wait: `signal()` wakes a pending wait (or marks one
   // pending if none is in flight, so a wake can't be lost between cycles).
@@ -85,13 +102,46 @@ export class Relay {
   }
 
   async start(): Promise<void> {
+    if (this.startPromise) return this.startPromise; // share the in-flight outcome
     if (this.running) return;
     this.running = true;
     this.stopping = false;
+    this.startPromise = this.doStart();
+    try {
+      await this.startPromise;
+    } finally {
+      this.startPromise = null;
+    }
+  }
 
-    await this.store.init?.();
-    await this.publisher.connect();
-    await this.waker?.start(() => this.signal());
+  private async doStart(): Promise<void> {
+    let connected = false;
+    let wakerStarting = false;
+    try {
+      await this.store.init?.();
+      await this.publisher.connect();
+      connected = true;
+      wakerStarting = true;
+      await this.waker?.start(() => this.signal());
+    } catch (err) {
+      // Undo the half-start so a later start() runs from scratch.
+      if (wakerStarting) {
+        await this.waker?.stop().catch((e: unknown) =>
+          this.log.warn("waker stop after failed start threw", {
+            error: toError(e).message,
+          }),
+        );
+      }
+      if (connected) {
+        await this.publisher.disconnect().catch((e: unknown) =>
+          this.log.warn("disconnect after failed start threw", {
+            error: toError(e).message,
+          }),
+        );
+      }
+      this.running = false;
+      throw err;
+    }
     this.log.info("relay started", {
       batchSize: this.batchSize,
       pollIntervalMs: this.pollIntervalMs,
@@ -107,13 +157,29 @@ export class Relay {
   async stop(): Promise<void> {
     if (!this.running) return;
     this.stopping = true;
+    await this.startPromise?.catch(() => undefined); // let an in-flight start() settle
+    if (!this.running) return; // that start() failed and already cleaned up
     this.signal(); // break any in-flight idle wait so shutdown is immediate
     this.log.info("relay stopping, draining in-flight batch");
-    await this.loopPromise;
-    await this.waker?.stop();
-    await this.publisher.disconnect();
-    await this.store.close?.();
+
+    // Best-effort teardown: one failing step must not leak the others.
+    const steps = [
+      () => this.loopPromise,
+      () => this.waker?.stop(),
+      () => this.publisher.disconnect(),
+      () => this.store.close?.(),
+    ];
+    const errors: unknown[] = [];
+    for (const step of steps) {
+      try {
+        await step();
+      } catch (err) {
+        errors.push(err);
+      }
+    }
+    this.loopPromise = null;
     this.running = false;
+    if (errors.length > 0) throw errors[0];
     this.log.info("relay stopped");
   }
 
@@ -125,9 +191,9 @@ export class Relay {
           await this.waitForWork(this.pollIntervalMs);
         }
       } catch (err) {
-        const error = err instanceof Error ? err : new Error(String(err));
+        const error = toError(err);
         this.log.error("relay loop error", { error: error.message });
-        this.hooks.onError?.(error);
+        this.safeHook("onError", () => this.hooks.onError?.(error));
         await this.waitForWork(this.pollIntervalMs);
       }
     }
@@ -141,33 +207,37 @@ export class Relay {
     const batch = await this.store.claimBatch(this.batchSize);
     if (batch.length === 0) return 0;
 
-    this.hooks.onBatchClaimed?.(batch.length);
+    this.safeHook("onBatchClaimed", () =>
+      this.hooks.onBatchClaimed?.(batch.length),
+    );
     this.log.debug("batch claimed", { count: batch.length });
 
-    const messages = await this.toPublishable(batch);
+    const { messages, unserializable } = await this.toPublishable(batch);
+    const results =
+      messages.length > 0 ? await this.publisher.publish(messages) : [];
     const recordsById = new Map(batch.map((r) => [r.id, r]));
 
-    const results = await this.publisher.publish(messages);
-
-    const succeeded: string[] = [];
-    for (const result of results) {
-      const record = recordsById.get(result.recordId);
-      if (!record) continue;
-
-      if (result.ok) {
-        succeeded.push(record.id);
-        this.hooks.onPublished?.(result);
-      } else {
-        await this.handleFailure(
-          record,
-          result.error ?? new Error("unknown publish error"),
-          result.errorKind,
-        );
-      }
+    // Mark successes first: failure bookkeeping below can throw, and a
+    // published record left in `processing` would be reclaimed and re-sent.
+    const succeeded = results.filter((r) => r.ok && recordsById.has(r.recordId));
+    if (succeeded.length > 0) {
+      await this.store.markDone(succeeded.map((r) => r.recordId));
+    }
+    for (const result of succeeded) {
+      this.safeHook("onPublished", () => this.hooks.onPublished?.(result));
     }
 
-    if (succeeded.length > 0) {
-      await this.store.markDone(succeeded);
+    for (const { record, error } of unserializable) {
+      await this.handleFailure(record, error, "poison");
+    }
+    for (const result of results) {
+      const record = recordsById.get(result.recordId);
+      if (!record || result.ok) continue;
+      await this.handleFailure(
+        record,
+        result.error ?? new Error("unknown publish error"),
+        result.errorKind,
+      );
     }
 
     return batch.length;
@@ -183,36 +253,19 @@ export class Relay {
     // fault, the producer is just full). Stores without `requeue` fall back
     // to markFailed, accepting the attempt-counter hit.
     if (errorKind === "backpressure") {
-      const delay = this.retry.backpressureDelayMs ?? 1000;
-      const retryAt = new Date(Date.now() + delay);
-      this.hooks.onFailed?.(record, error, true);
-      this.log.warn("publish backpressure — requeueing without bumping attempts", {
-        recordId: record.id,
-        retryAt: retryAt.toISOString(),
-        errorKind,
-        error: error.message,
-      });
-      if (this.store.requeue) {
-        await this.store.requeue(record.id, retryAt);
-      } else {
-        // Fallback: markFailed (will increment attempts). Documented in the
-        // OutboxStore.requeue JSDoc.
-        await this.store.markFailed(record.id, retryAt, "failed");
-      }
+      await this.requeueForBackpressure(record, error);
       return;
     }
 
     const attempts = record.attempts + 1;
-    // fatal/poison short-circuit: retrying cannot help (auth denied, fenced
-    // epoch, oversized record, schema rejected). Skip the backoff schedule
-    // entirely and go straight to DLQ + dead.
-    const isTerminalKind = errorKind === "fatal" || errorKind === "poison";
-    const retryAt = isTerminalKind
+    const retryAt = TERMINAL_KINDS.has(errorKind)
       ? null
       : this.nextRetryAtForKind(attempts, errorKind);
     const willRetry = retryAt !== null;
 
-    this.hooks.onFailed?.(record, error, willRetry);
+    this.safeHook("onFailed", () =>
+      this.hooks.onFailed?.(record, error, willRetry),
+    );
     this.log.warn("publish failed", {
       recordId: record.id,
       attempts,
@@ -221,39 +274,93 @@ export class Relay {
       error: error.message,
     });
 
-    if (willRetry) {
+    if (retryAt !== null) {
       await this.store.markFailed(record.id, retryAt, "failed");
       return;
     }
+    await this.markTerminal(record, error);
+  }
 
-    // Terminal: route to DLQ if configured, then mark dead.
-    if (this.dlq.topic && this.publisher.publishToDlq) {
+  private async requeueForBackpressure(
+    record: OutboxRecord,
+    error: Error,
+  ): Promise<void> {
+    const delay = this.retry.backpressureDelayMs ?? 1000;
+    const retryAt = new Date(Date.now() + delay);
+    this.safeHook("onFailed", () => this.hooks.onFailed?.(record, error, true));
+    this.log.warn("publish backpressure — requeueing without bumping attempts", {
+      recordId: record.id,
+      retryAt: retryAt.toISOString(),
+      errorKind: "backpressure",
+      error: error.message,
+    });
+    if (this.store.requeue) {
+      await this.store.requeue(record.id, retryAt);
+    } else {
+      // Fallback: markFailed (will increment attempts). Documented in the
+      // OutboxStore.requeue JSDoc.
+      await this.store.markFailed(record.id, retryAt, "failed");
+    }
+  }
+
+  /** Route a record that will not be retried to the DLQ (if configured), then mark it dead. */
+  private async markTerminal(record: OutboxRecord, error: Error): Promise<void> {
+    const { topic } = this.dlq;
+    const publishToDlq = this.publisher.publishToDlq?.bind(this.publisher);
+    const msg =
+      topic && publishToDlq
+        ? await buildPublishable(record, this.serializer)
+            .catch(() => buildPublishable(record, DLQ_FALLBACK_SERIALIZER))
+            .catch((err: unknown) => {
+              // Retrying cannot make it encodable: dead-letter it without a copy.
+              this.log.error("record cannot be encoded for the DLQ; marking dead", {
+                recordId: record.id,
+                error: toError(err).message,
+              });
+              return null;
+            })
+        : null;
+    if (topic && publishToDlq && msg) {
       try {
-        const msg = (await this.toPublishable([record]))[0];
-        if (msg) {
-          await this.publisher.publishToDlq(
-            {
-              ...msg,
-              topic: this.dlq.topic,
-              // Per-record enrichment so the DLQ consumer has everything
-              // needed for triage: original destination, aggregate / message
-              // identity, the attempts count, and (opt-in) a truncated stack.
-              headers: this.buildDlqHeaders(record, error, msg.headers),
-            },
-            error,
-          );
-        }
+        await publishToDlq(
+          {
+            ...msg,
+            topic,
+            // Per-record enrichment so the DLQ consumer has everything
+            // needed for triage: original destination, aggregate / message
+            // identity, the attempts count, and (opt-in) a truncated stack.
+            headers: this.buildDlqHeaders(record, error, msg.headers),
+          },
+          error,
+        );
       } catch (dlqErr) {
-        const e = dlqErr instanceof Error ? dlqErr : new Error(String(dlqErr));
-        this.log.error("DLQ publish failed", {
+        // Never drop a terminal record silently: keep it retryable until the
+        // DLQ accepts it.
+        const retryAt = new Date(Date.now() + this.retry.maxMs);
+        this.log.error("DLQ publish failed; keeping record retryable", {
           recordId: record.id,
-          error: e.message,
+          retryAt: retryAt.toISOString(),
+          error: toError(dlqErr).message,
         });
+        await this.store.markFailed(record.id, retryAt, "failed");
+        return;
       }
     }
 
     await this.store.markFailed(record.id, null, "dead");
-    this.hooks.onDead?.(record, error);
+    this.safeHook("onDead", () => this.hooks.onDead?.(record, error));
+  }
+
+  /** Hooks are observers: one that throws (or rejects) must never break bookkeeping. */
+  private safeHook(name: string, fn: () => unknown): void {
+    const report = (err: unknown) =>
+      this.log.warn("relay hook threw", { hook: name, error: toError(err).message });
+    try {
+      const out = fn();
+      if (out instanceof Promise) out.catch(report);
+    } catch (err) {
+      report(err);
+    }
   }
 
   /**
@@ -299,14 +406,21 @@ export class Relay {
     return out;
   }
 
-  private async toPublishable(
-    records: OutboxRecord[],
-  ): Promise<PublishableMessage[]> {
-    const out: PublishableMessage[] = [];
+  /** Serialize per record so one bad record cannot block its batch. */
+  private async toPublishable(records: OutboxRecord[]): Promise<{
+    messages: PublishableMessage[];
+    unserializable: Unserializable[];
+  }> {
+    const messages: PublishableMessage[] = [];
+    const unserializable: Unserializable[] = [];
     for (const record of records) {
-      out.push(await buildPublishable(record, this.serializer));
+      try {
+        messages.push(await buildPublishable(record, this.serializer));
+      } catch (err) {
+        unserializable.push({ record, error: toError(err) });
+      }
     }
-    return out;
+    return { messages, unserializable };
   }
 
   /** Wake a pending idle wait, or mark one pending so the next wait is skipped. */
@@ -338,6 +452,10 @@ export class Relay {
       };
     });
   }
+}
+
+function toError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
 }
 
 /**

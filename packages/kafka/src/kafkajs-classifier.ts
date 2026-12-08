@@ -17,12 +17,21 @@ import type { PublishErrorKind } from "@eventferry/core";
  */
 export function classifyKafkajsError(err: unknown): PublishErrorKind {
   if (!err || typeof err !== "object") return "retriable";
-  const e = err as { name?: string; type?: string; code?: number };
+  const e = err as {
+    name?: string;
+    type?: string;
+    code?: number;
+    retriable?: boolean;
+    cause?: unknown;
+  };
 
+  // kafkajs gave up retrying; what matters is why (usually a transient cause).
+  if (e.name === "KafkaJSNumberOfRetriesExceeded") {
+    return classifyKafkajsError(e.cause);
+  }
   // Class-based first — these don't carry a protocol error code.
-  if (e.name === "KafkaJSConnectionError") return "retriable";
-  if (e.name === "KafkaJSRequestTimeoutError") return "retriable";
-  if (e.name === "KafkaJSNonRetriableError") return "fatal";
+  if (e.name && RETRIABLE_NAMES.has(e.name)) return "retriable";
+  if (e.name && FATAL_NAMES.has(e.name)) return "fatal";
 
   // Protocol error type (string) — kafkajs's KafkaJSProtocolError exposes
   // both `type` (uppercase string) and `code` (number). Use `type` first
@@ -44,8 +53,24 @@ export function classifyKafkajsError(err: unknown): PublishErrorKind {
     if (k) return k;
   }
 
+  // Unmapped, but kafkajs itself says retrying cannot help.
+  if (e.retriable === false) return "fatal";
   return "retriable";
 }
+
+const RETRIABLE_NAMES = new Set<string>([
+  "KafkaJSConnectionError",
+  "KafkaJSConnectionClosedError",
+  "KafkaJSRequestTimeoutError",
+  // Non-retriable subclasses in kafkajs, but they signal load, not a bad record.
+  "KafkaJSTimeout",
+  "KafkaJSLockTimeout",
+]);
+
+const FATAL_NAMES = new Set<string>([
+  "KafkaJSNonRetriableError",
+  "KafkaJSSASLAuthenticationError",
+]);
 
 const RETRIABLE_TYPES = new Set<string>([
   "NOT_LEADER_FOR_PARTITION",
@@ -70,11 +95,18 @@ const POISON_TYPES = new Set<string>([
   "UNSUPPORTED_COMPRESSION_TYPE",
   "INVALID_REQUIRED_ACKS",
   "INVALID_PARTITIONS",
+  "RECORD_LIST_TOO_LARGE",
+  "INVALID_TOPIC_EXCEPTION",
 ]);
 
+// Producer identity/epoch state: re-initialising the producer (the
+// publisher's fence recovery) is the cure, not retrying the same producer.
 const FENCED_TYPES = new Set<string>([
   "INVALID_PRODUCER_EPOCH",
   "PRODUCER_FENCED",
+  "TRANSACTION_COORDINATOR_FENCED",
+  "OUT_OF_ORDER_SEQUENCE_NUMBER",
+  "UNKNOWN_PRODUCER_ID",
 ]);
 
 const FATAL_TYPES = new Set<string>([
@@ -82,7 +114,7 @@ const FATAL_TYPES = new Set<string>([
   "CLUSTER_AUTHORIZATION_FAILED",
   "TRANSACTIONAL_ID_AUTHORIZATION_FAILED",
   "SASL_AUTHENTICATION_FAILED",
-  "INVALID_TRANSACTION_STATE",
+  "INVALID_TXN_STATE",
   "UNSUPPORTED_VERSION",
 ]);
 
@@ -96,11 +128,17 @@ const CODE_TO_KIND: ReadonlyMap<number, PublishErrorKind> = new Map([
   [9, "retriable"], // REPLICA_NOT_AVAILABLE
   [10, "poison"], // MESSAGE_TOO_LARGE
   [13, "retriable"], // NETWORK_EXCEPTION
+  [17, "poison"], // INVALID_TOPIC_EXCEPTION
+  [18, "poison"], // RECORD_LIST_TOO_LARGE
   [19, "retriable"], // NOT_ENOUGH_REPLICAS
   [29, "fatal"], // TOPIC_AUTHORIZATION_FAILED
   [31, "fatal"], // CLUSTER_AUTHORIZATION_FAILED
+  [45, "fenced"], // OUT_OF_ORDER_SEQUENCE_NUMBER
   [47, "fenced"], // INVALID_PRODUCER_EPOCH — retryable once via publisher reconnect
+  [48, "fatal"], // INVALID_TXN_STATE
+  [52, "fenced"], // TRANSACTION_COORDINATOR_FENCED
   [58, "fatal"], // SASL_AUTHENTICATION_FAILED
+  [59, "fenced"], // UNKNOWN_PRODUCER_ID
   [74, "retriable"], // FENCED_LEADER_EPOCH
   [76, "poison"], // UNSUPPORTED_COMPRESSION_TYPE
   [87, "poison"], // INVALID_RECORD

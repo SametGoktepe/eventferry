@@ -94,9 +94,15 @@ export class PostgresStreamingRelay {
   private buffer: DecodedInsert[] = [];
   private tail: Promise<void> = Promise.resolve();
   private inFlight = 0;
-  private batchFailed = false;
   private lastAckedLsn = "0/0";
   private running = false;
+  // Bumped whenever the stream is replaced: events and queued batches from an
+  // older stream are dropped, so nothing past a failed commit is acknowledged.
+  private generation = 0;
+  private restartTimer: ReturnType<typeof setTimeout> | null = null;
+  private restartDelayMs = 0;
+  /** First restart delay; doubles per consecutive failure up to 30 s. */
+  protected readonly streamRestartBaseMs: number = 1000;
 
   constructor(opts: PostgresStreamingRelayOptions) {
     this.store = opts.store;
@@ -126,30 +132,79 @@ export class PostgresStreamingRelay {
     if (this.running) return;
     this.running = true;
     await this.retryRelay.start(); // connects publisher + starts the failed-only loop
-    this.stream = this.createReplicationStream();
-    await this.stream.start({
+    await this.openStream();
+    this.log.info("streaming relay started", { slot: this.replication.slot });
+  }
+
+  /** Open a fresh WAL stream; it resumes from the slot's confirmed_flush_lsn. */
+  private async openStream(): Promise<void> {
+    const gen = ++this.generation;
+    const live = () => this.running && gen === this.generation;
+    this.buffer = [];
+    const stream = this.createReplicationStream();
+    this.stream = stream;
+    await stream.start({
       onInsert: (insert) => {
-        this.buffer.push(insert);
+        if (live()) this.buffer.push(insert);
       },
       onCommit: (lsn) => {
+        if (!live()) return;
         const batch = this.buffer;
         this.buffer = [];
         this.inFlight++;
-        this.tail = this.tail.then(() => this.processBatch(batch, lsn));
+        this.tail = this.tail.then(() => this.processBatch(batch, lsn, gen));
         return this.tail;
       },
       onError: (err) => {
-        this.log.error("replication stream error", { error: err.message });
-        this.hooks.onError?.(err);
+        if (!live()) return; // the same drop is often reported twice
+        this.log.error("replication stream error; restarting", {
+          error: err.message,
+        });
+        this.safeHook(() => this.hooks.onError?.(err));
+        this.restartStream();
       },
-      onKeepalive: (lsn) => this.answerKeepalive(lsn),
+      onKeepalive: (lsn) => (live() ? this.answerKeepalive(lsn) : undefined),
     });
-    this.log.info("streaming relay started", { slot: this.replication.slot });
+    // stop() or a restart raced this start: don't leave the stream running.
+    if (!live()) await stream.stop();
+  }
+
+  /**
+   * Replace the stream after an error or a failed batch. A fresh stream starts
+   * at the slot's confirmed_flush_lsn, so every unacknowledged commit (the
+   * failed one included) is streamed again. Resubscribing the old service
+   * would resume from its last *received* LSN and skip them for good.
+   */
+  private restartStream(): void {
+    if (!this.running || this.restartTimer) return;
+    this.generation++; // invalidate the old stream's handlers and queued batches
+    this.buffer = [];
+    const old = this.stream;
+    this.stream = null;
+    void old?.stop().catch((e: unknown) =>
+      this.log.warn("stopping replaced stream failed", { error: String(e) }),
+    );
+    this.restartDelayMs = Math.min(
+      this.restartDelayMs ? this.restartDelayMs * 2 : this.streamRestartBaseMs,
+      30_000,
+    );
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null;
+      if (!this.running) return;
+      this.openStream().catch((err: unknown) => {
+        this.log.error("reopening replication stream failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        this.restartStream();
+      });
+    }, this.restartDelayMs);
   }
 
   async stop(): Promise<void> {
     if (!this.running) return;
     this.running = false;
+    if (this.restartTimer) clearTimeout(this.restartTimer);
+    this.restartTimer = null;
     await this.stream?.stop();
     await this.tail; // drain any in-flight batch
     await this.retryRelay.stop(); // stops the loop + disconnects publisher
@@ -162,8 +217,7 @@ export class PostgresStreamingRelay {
    * the outbox is idle; otherwise re-send the last acknowledged LSN.
    */
   private async answerKeepalive(lsn: string): Promise<void> {
-    const idle =
-      this.buffer.length === 0 && this.inFlight === 0 && !this.batchFailed;
+    const idle = this.buffer.length === 0 && this.inFlight === 0;
     if (idle) this.lastAckedLsn = lsn;
     await this.stream?.acknowledge(this.lastAckedLsn);
   }
@@ -176,33 +230,65 @@ export class PostgresStreamingRelay {
   private async processBatch(
     batch: DecodedInsert[],
     lsn: string,
+    gen: number,
   ): Promise<void> {
     try {
+      if (gen !== this.generation) return; // stream replaced: re-streamed later
       for (let i = 0; i < batch.length; i += this.batchSize) {
         await this.publishChunk(batch.slice(i, i + this.batchSize));
       }
+      if (gen !== this.generation) return;
       await this.stream?.acknowledge(lsn);
       this.lastAckedLsn = lsn;
+      this.restartDelayMs = 0;
     } catch (err) {
       // A failure here (e.g. a DB write while demoting) must NOT advance the
-      // LSN: the commit is re-streamed and re-published on reconnect.
-      this.batchFailed = true;
+      // LSN, and neither may any later commit: restart from confirmed_flush.
       const error = err instanceof Error ? err : new Error(String(err));
-      this.log.error("streaming batch failed; not acknowledging", {
+      this.log.error("streaming batch failed; restarting the stream", {
         error: error.message,
       });
-      this.hooks.onError?.(error);
+      this.safeHook(() => this.hooks.onError?.(error));
+      if (gen === this.generation) this.restartStream();
     } finally {
       this.inFlight--;
     }
   }
 
+  /** Hooks are observers: a throwing one must not fail (and endlessly replay) a batch. */
+  private safeHook(fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      this.log.warn("relay hook threw", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   private async publishChunk(chunk: DecodedInsert[]): Promise<void> {
     const records = chunk.map((c) => rowToRecord(c.row));
-    const messages = await Promise.all(
-      records.map((r) => buildPublishable(r, this.serializer)),
+    const built = await Promise.all(
+      records.map((r) =>
+        buildPublishable(r, this.serializer).then(
+          (message) => ({ record: r, message, error: null }),
+          (err: unknown) => ({
+            record: r,
+            message: null,
+            error: err instanceof Error ? err : new Error(String(err)),
+          }),
+        ),
+      ),
     );
-    const results = await this.publisher.publish(messages);
+    // A record that cannot be serialized would fail (and replay) the whole
+    // commit forever: demote it so the retry loop dead-letters it as poison.
+    for (const { record, error } of built) {
+      if (!error) continue;
+      await this.store.markFailed(record.id, null, "failed");
+      this.safeHook(() => this.hooks.onFailed?.(record, error, true));
+    }
+    const messages = built.flatMap((b) => (b.message ? [b.message] : []));
+    const results = messages.length > 0 ? await this.publisher.publish(messages) : [];
     const byId = new Map(records.map((r) => [r.id, r]));
 
     const succeeded: string[] = [];
@@ -211,14 +297,16 @@ export class PostgresStreamingRelay {
       if (!record) continue;
       if (result.ok) {
         succeeded.push(record.id);
-        this.hooks.onPublished?.(result);
+        this.safeHook(() => this.hooks.onPublished?.(result));
       } else {
         // Demote to failed (due now); the internal retry loop owns backoff/DLQ.
         await this.store.markFailed(record.id, null, "failed");
-        this.hooks.onFailed?.(
-          record,
-          result.error ?? new Error("publish failed"),
-          true,
+        this.safeHook(() =>
+          this.hooks.onFailed?.(
+            record,
+            result.error ?? new Error("publish failed"),
+            true,
+          ),
         );
       }
     }
@@ -234,7 +322,8 @@ function createPgLogicalStream(config: ReplicationConfig): ReplicationStream {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let service: any = null;
   let stopped = false;
-  const table = config.table ?? "outbox";
+  // Unquoted identifiers fold to lower case; pgoutput reports the folded name.
+  const table = (config.table ?? "outbox").toLowerCase();
 
   return {
     async start(handlers: ReplicationStreamHandlers): Promise<void> {
@@ -246,7 +335,7 @@ function createPgLogicalStream(config: ReplicationConfig): ReplicationStream {
       );
       const plugin = new mod.PgoutputPlugin({
         protoVersion: 2,
-        publicationNames: [config.publication],
+        publicationNames: [config.publication.toLowerCase()],
       });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       service.on("data", (lsn: string, msg: any) => {
@@ -265,15 +354,10 @@ function createPgLogicalStream(config: ReplicationConfig): ReplicationStream {
           );
         },
       );
+      // The relay replaces the whole stream on error; resubscribing this
+      // service would resume from its last received LSN and skip unacked work.
       service.on("error", (err: Error) => {
-        if (stopped) return;
-        handlers.onError(err);
-        setTimeout(() => {
-          if (stopped) return;
-          service
-            .subscribe(plugin, config.slot)
-            .catch((e: Error) => handlers.onError(e));
-        }, 1000);
+        if (!stopped) handlers.onError(err);
       });
       service
         .subscribe(plugin, config.slot)

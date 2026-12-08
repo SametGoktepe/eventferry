@@ -1,4 +1,4 @@
-import { assertIdent } from "./ident.js";
+import { assertIdent, assertUrn } from "./ident.js";
 
 /**
  * Options for `createMigrationSql`.
@@ -190,9 +190,9 @@ IF NOT EXISTS (
  *
  * Service Broker URN-style names (`serviceName`, `initiatorServiceName`,
  * `contractName`, `messageTypeName`) legitimately contain forward slashes
- * (`//eventferry/outbox/...`), so they bypass `assertIdent`. They are
- * embedded verbatim as `N'...'` literals inside `QUOTENAME(...)` system-catalog
- * lookups and `[bracketed]` create-statement names. The other identifiers
+ * (`//eventferry/outbox/...`), so they are checked by `assertUrn` rather than
+ * `assertIdent` before being embedded as `N'...'` literals and `[bracketed]`
+ * create-statement names. The other identifiers
  * (`table`, `schema`, `queueName`, `initiatorQueueName`, `triggerName`,
  * `cleanupProcName`) are SQL Server T-SQL identifiers and MUST pass
  * `assertIdent` before composition.
@@ -239,7 +239,9 @@ export interface CreateServiceBrokerSetupSqlOptions {
  *   2. `ALTER DATABASE ... SET ENABLE_BROKER` guarded by (a) the MI skip —
  *      EngineEdition `8` already has broker on and `ALTER DATABASE ... SET
  *      ENABLE_BROKER` is disallowed on Managed Instance — and (b) the
- *      `is_broker_enabled = 1` short-circuit so re-runs are no-ops.
+ *      `is_broker_enabled = 1` short-circuit so re-runs are no-ops. Uses
+ *      `WITH NO_WAIT`: it fails fast while other sessions are connected
+ *      rather than rolling their open transactions back.
  *   3. `CREATE MESSAGE TYPE` (wakeup payload type) — `IF NOT EXISTS`.
  *   4. `CREATE CONTRACT` binding the message type as `SENT BY INITIATOR` —
  *      `IF NOT EXISTS`.
@@ -278,13 +280,9 @@ export interface CreateServiceBrokerSetupSqlOptions {
  *     (defence in depth — never trust the caller).
  *   - `serviceName`, `initiatorServiceName`, `contractName`,
  *     `messageTypeName` are Service Broker URNs that legitimately contain
- *     `/`, so they bypass `assertIdent`. They are embedded as `N'...'`
- *     literals inside system-catalog `name = N'...'` lookups and as
- *     `[bracketed]` names in `CREATE SERVICE` / `CREATE CONTRACT` /
- *     `CREATE MESSAGE TYPE` statements. Per the design: URNs are treated
- *     as opaque strings — no `'`, `;`, `[`, `]` characters should appear
- *     in them, and operators MUST treat them as configuration, not user
- *     input.
+ *     `/`, so they go through `assertUrn` instead: it rejects `'`, `;`,
+ *     `[`, `]`, SQL comment sequences and non-printable characters, since
+ *     the names are embedded as `N'...'` literals and `[bracketed]` names.
  *
  * The returned string is multi-statement and MUST be executed via
  * `mssql.Request.batch()` (NOT `Request.query()`).
@@ -309,12 +307,15 @@ export function createServiceBrokerSetupSql(
   const cleanupProc = assertIdent(cleanupProcRaw, "cleanupProcName");
 
   // URN-style names — legitimately contain '/'. Embedded as N'...' literals
-  // for system-catalog lookups and as [bracketed] names in CREATE statements.
-  // Treat these as opaque configuration; no quoting characters are expected.
-  const svc = opts.serviceName ?? "//eventferry/outbox/WakerTargetService";
-  const initSvc = opts.initiatorServiceName ?? "//eventferry/outbox/WakerInitiatorService";
-  const contract = opts.contractName ?? "//eventferry/outbox/WakerContract";
-  const msgType = opts.messageTypeName ?? "//eventferry/outbox/Wakeup";
+  // for system-catalog lookups and as [bracketed] names in CREATE statements,
+  // so they are validated against the quoting characters of both slots.
+  const svc = assertUrn(opts.serviceName ?? "//eventferry/outbox/WakerTargetService", "serviceName");
+  const initSvc = assertUrn(
+    opts.initiatorServiceName ?? "//eventferry/outbox/WakerInitiatorService",
+    "initiatorServiceName",
+  );
+  const contract = assertUrn(opts.contractName ?? "//eventferry/outbox/WakerContract", "contractName");
+  const msgType = assertUrn(opts.messageTypeName ?? "//eventferry/outbox/Wakeup", "messageTypeName");
 
   return `
 -- 1. Azure SQL Database refusal: Service Broker is unsupported (EngineEdition=5).
@@ -327,7 +328,9 @@ END;
 
 -- 2. Enable broker. Skip on Managed Instance (EngineEdition=8) — broker is
 --    already on there and ALTER DATABASE ... SET ENABLE_BROKER is disallowed.
---    Skip when is_broker_enabled = 1 so re-runs are no-ops.
+--    Skip when is_broker_enabled = 1 so re-runs are no-ops. NO_WAIT fails fast
+--    while other sessions are connected instead of rolling their transactions
+--    back: enable the broker in a maintenance window, then re-run this script.
 IF CAST(SERVERPROPERTY('EngineEdition') AS int) <> 8
 BEGIN
     DECLARE @db sysname = DB_NAME();
@@ -336,8 +339,17 @@ BEGIN
     )
     BEGIN
         DECLARE @enableBrokerSql nvarchar(max) =
-            N'ALTER DATABASE ' + QUOTENAME(@db) + N' SET ENABLE_BROKER WITH ROLLBACK IMMEDIATE;';
+            N'ALTER DATABASE ' + QUOTENAME(@db) + N' SET ENABLE_BROKER WITH NO_WAIT;';
         EXEC sp_executesql @enableBrokerSql;
+        -- NO_WAIT fails while other sessions are connected: stop here rather
+        -- than create broker objects in a database whose broker is still off.
+        IF NOT EXISTS (
+            SELECT 1 FROM sys.databases WHERE name = @db AND is_broker_enabled = 1
+        )
+        BEGIN
+            RAISERROR(N'Service Broker could not be enabled because other sessions are connected. Run ALTER DATABASE ... SET ENABLE_BROKER in a maintenance window, then re-run this script.', 16, 1);
+            RETURN;
+        END
     END
 END;
 

@@ -77,6 +77,7 @@ export interface ConfluentDriverOptions
 export class ConfluentDriver implements KafkaDriver {
   readonly transactional: boolean;
   private producer: CkProducer | null = null;
+  private connecting: Promise<void> | null = null;
   private readonly opts: ConfluentDriverOptions;
 
   constructor(opts: ConfluentDriverOptions) {
@@ -90,8 +91,23 @@ export class ConfluentDriver implements KafkaDriver {
   }
 
   async connect(): Promise<void> {
-    this.producer = await this.createProducer();
-    await this.producer.connect();
+    if (this.producer) return; // a second producer would share (and fence) the txn id
+    // Overlapping calls share one attempt for the same reason.
+    this.connecting ??= this.openProducer().finally(() => {
+      this.connecting = null;
+    });
+    await this.connecting;
+  }
+
+  private async openProducer(): Promise<void> {
+    const producer = await this.createProducer();
+    try {
+      await producer.connect();
+    } catch (err) {
+      await producer.disconnect().catch(() => undefined); // release half-open sockets
+      throw err;
+    }
+    this.producer = producer; // only once connected, so "not connected" stays truthful
   }
 
   /**
@@ -116,8 +132,9 @@ export class ConfluentDriver implements KafkaDriver {
   }
 
   async disconnect(): Promise<void> {
-    await this.producer?.disconnect();
-    this.producer = null;
+    const producer = this.producer;
+    this.producer = null; // even if disconnect throws, the next connect() starts fresh
+    await producer?.disconnect();
   }
 
   /**
@@ -160,12 +177,19 @@ export class ConfluentDriver implements KafkaDriver {
       }
     }
 
-    try {
-      await doSends(this.producer);
-      return messages.map((m) => ({ recordId: m.recordId, ok: true }));
-    } catch (err) {
-      return failedResults(messages, err);
+    // Topics go out one send at a time, so report each topic on its own:
+    // a later topic failing must not mark already-delivered records failed.
+    const byRecord = new Map<string, PublishResult>();
+    for (const tm of topicMessages) {
+      const sent = messages.filter((m) => m.topic === tm.topic);
+      try {
+        await this.producer.send({ topic: tm.topic, messages: tm.messages });
+        for (const m of sent) byRecord.set(m.recordId, { recordId: m.recordId, ok: true });
+      } catch (err) {
+        for (const r of failedResults(sent, err)) byRecord.set(r.recordId, r);
+      }
     }
+    return messages.map((m) => byRecord.get(m.recordId)!); // input order, one per message
   }
 }
 

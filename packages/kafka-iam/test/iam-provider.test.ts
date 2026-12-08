@@ -46,23 +46,76 @@ describe("createMskIamSasl", () => {
     // Confluent driver requires principal + lifetime; default principal
     // is "eventferry" so adoption is zero-config out of the box.
     expect(token.principal).toBe("eventferry");
-    expect(token.lifetime).toBeGreaterThan(0);
+    // librdkafka reads lifetime as an absolute expiry in epoch milliseconds.
+    expect(token.lifetime).toBeGreaterThan(Date.now());
   });
 
-  it("forwards region + IAM profile/role options to the signer", async () => {
-    const signer = fakeSigner();
+  it("signs a named awsProfile via generateAuthTokenFromProfile", async () => {
+    const calls: unknown[] = [];
+    const signer: MskIamSigner = {
+      async generateAuthToken() {
+        throw new Error("default chain must not be used");
+      },
+      async generateAuthTokenFromProfile(opts) {
+        calls.push(opts);
+        return { token: "t", expiryTime: Date.now() + 900_000 };
+      },
+    };
+    const cfg = createMskIamSasl({ region: "eu-west-2", awsProfile: "prod", signer });
+    await cfg.oauthBearerProvider();
+    expect(calls).toEqual([{ region: "eu-west-2", awsProfileName: "prod" }]);
+  });
+
+  it("assumes awsRoleArn via generateAuthTokenFromRole", async () => {
+    const calls: unknown[] = [];
+    const signer: MskIamSigner = {
+      async generateAuthToken() {
+        throw new Error("default chain must not be used");
+      },
+      async generateAuthTokenFromRole(opts) {
+        calls.push(opts);
+        return { token: "t", expiryTime: Date.now() + 900_000 };
+      },
+    };
     const cfg = createMskIamSasl({
-      region: "eu-west-2",
-      awsProfile: "prod",
+      region: "us-east-1",
+      awsRoleArn: "arn:aws:iam::1:role/r",
+      awsRoleSessionName: "s",
       signer,
     });
     await cfg.oauthBearerProvider();
-    expect(signer.calls).toHaveLength(1);
-    const parsed = JSON.parse(signer.calls[0]!);
-    expect(parsed.region).toBe("eu-west-2");
-    expect(parsed.awsProfile).toBe("prod");
-    // We omit undefined-valued keys so the signer sees a clean object.
-    expect(Object.keys(parsed).sort()).toEqual(["awsProfile", "region"]);
+    expect(calls).toEqual([
+      { region: "us-east-1", awsRoleArn: "arn:aws:iam::1:role/r", awsRoleSessionName: "s" },
+    ]);
+  });
+
+  it("rejects awsProfile together with awsRoleArn", () => {
+    expect(() =>
+      createMskIamSasl({
+        region: "us-east-1",
+        awsProfile: "prod",
+        awsRoleArn: "arn:aws:iam::1:role/r",
+        signer: fakeSigner(),
+      }),
+    ).toThrow(/mutually exclusive/);
+  });
+
+  it("fails loudly instead of signing with ambient credentials when the signer cannot honour awsRoleArn", async () => {
+    const signer = fakeSigner(); // only generateAuthToken
+    const cfg = createMskIamSasl({
+      region: "us-east-1",
+      awsRoleArn: "arn:aws:iam::1:role/r",
+      signer,
+    });
+    await expect(cfg.oauthBearerProvider()).rejects.toThrow(/generateAuthTokenFromRole/);
+    expect(signer.calls).toHaveLength(0);
+  });
+
+  it("uses the default credential chain with only region set", async () => {
+    const signer = fakeSigner();
+    const cfg = createMskIamSasl({ region: "us-east-1", signer });
+    await cfg.oauthBearerProvider();
+    expect(JSON.parse(signer.calls[0]!)).toEqual({ region: "us-east-1" });
   });
 
   it("caches the token until the refresh-ahead window kicks in", async () => {

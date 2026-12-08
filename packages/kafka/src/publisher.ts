@@ -14,7 +14,7 @@ import type {
 import { KafkaJsDriver } from "./kafkajs-driver.js";
 import { safeHook } from "./hooks.js";
 import type { KafkaPublisherHooks } from "./hooks.js";
-import { NoopKafkaTracer } from "./tracing.js";
+import { guardTracer, NoopKafkaTracer } from "./tracing.js";
 import type { KafkaTracer, SpanLike } from "./tracing.js";
 import type {
   KafkaAdmin,
@@ -105,11 +105,18 @@ export class KafkaPublisher implements Publisher {
   // all observe the same single reconnect attempt — the second publish
   // doesn't try to disconnect a producer the first is still re-initing.
   private fenceRecovery: Promise<void> | null = null;
+  // Set when fence recovery disconnected but could not reconnect; the next
+  // publish() reconnects first instead of failing "not connected" forever.
+  private reconnectPending = false;
 
   constructor(opts: KafkaPublisherOptions) {
     this.logger = opts.logger;
     this.hooks = opts.hooks ?? {};
-    this.tracer = opts.tracer ?? new NoopKafkaTracer();
+    this.tracer = guardTracer(opts.tracer ?? new NoopKafkaTracer(), (err) =>
+      this.logger?.warn("[@eventferry/kafka] tracer threw; ignored", {
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
     this.validateTopicsOnConnect = opts.validateTopicsOnConnect
       ? Object.freeze([...opts.validateTopicsOnConnect])
       : undefined;
@@ -132,8 +139,15 @@ export class KafkaPublisher implements Publisher {
   async connect(): Promise<void> {
     await this.driver.connect();
     if (this.validateTopicsOnConnect && this.validateTopicsOnConnect.length) {
-      await this.assertTopicsExist(this.validateTopicsOnConnect);
+      try {
+        await this.assertTopicsExist(this.validateTopicsOnConnect);
+      } catch (err) {
+        // Don't leave a connected producer behind a failed connect().
+        await this.driver.disconnect().catch(() => undefined);
+        throw err;
+      }
     }
+    this.reconnectPending = false;
     await safeHook(this.logger, "onConnect", () => this.hooks.onConnect?.());
   }
 
@@ -235,6 +249,10 @@ export class KafkaPublisher implements Publisher {
 
   async publish(messages: PublishableMessage[]): Promise<PublishResult[]> {
     if (messages.length === 0) return [];
+    if (this.reconnectPending) {
+      await this.driver.connect();
+      this.reconnectPending = false;
+    }
 
     const span = this.startBatchSpan(messages);
     // If the tracer can inject trace context (W3C `traceparent`/`tracestate`
@@ -280,6 +298,7 @@ export class KafkaPublisher implements Publisher {
         results = await this.recoverAndRetry(outgoing, results);
       }
     }
+    results = await this.isolatePoison(outgoing, results);
 
     // Per-record hooks. Walk by index so the original message is available.
     const byId = new Map(messages.map((m) => [m.recordId, m]));
@@ -422,6 +441,9 @@ export class KafkaPublisher implements Publisher {
         try {
           await this.driver.disconnect();
           await this.driver.connect();
+        } catch (err) {
+          this.reconnectPending = true;
+          throw err;
         } finally {
           // Clear the slot so a SUBSEQUENT fence can attempt recovery
           // again — recoveries are per-incident, not per-process.
@@ -447,6 +469,38 @@ export class KafkaPublisher implements Publisher {
       // Driver threw on the second attempt — surface original fence results.
       return firstResults;
     }
+  }
+
+  /**
+   * Drivers fail a whole batch with the error of its worst record. For
+   * `poison` (one oversized or invalid record) re-send the failed records
+   * singly, so only the bad one is dead-lettered and the rest are delivered.
+   */
+  private async isolatePoison(
+    outgoing: PublishableMessage[],
+    results: PublishResult[],
+  ): Promise<PublishResult[]> {
+    const poisoned = new Set(
+      results
+        .filter((r) => !r.ok && r.errorKind === "poison")
+        .map((r) => r.recordId),
+    );
+    if (poisoned.size < 2) return results;
+    const retried = new Map<string, PublishResult>();
+    for (const m of outgoing) {
+      if (!poisoned.has(m.recordId)) continue;
+      const [r] = await this.driver
+        .sendBatch([m])
+        .catch((err: unknown): PublishResult[] => [
+          {
+            recordId: m.recordId,
+            ok: false,
+            error: err instanceof Error ? err : new Error(String(err)),
+          },
+        ]);
+      if (r) retried.set(m.recordId, r);
+    }
+    return results.map((r) => retried.get(r.recordId) ?? r);
   }
 
   /**

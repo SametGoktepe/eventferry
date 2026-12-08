@@ -271,3 +271,43 @@ describe("SchemaRegistrySerializer — serializeKey", () => {
     expect(registry.latestLookups).toEqual(["t-key"]);
   });
 });
+
+describe("SchemaRegistrySerializer — several record types on one topic", () => {
+  /** Resolves a distinct latest id per subject. */
+  class PerSubjectRegistry extends FakeRegistry {
+    override async getLatestSchemaId(subject: string): Promise<number> {
+      this.latestLookups.push(subject);
+      return subject.endsWith("Created") ? 1 : 2;
+    }
+  }
+
+  it("caches schema ids per subject, not per topic", async () => {
+    const registry = new PerSubjectRegistry();
+    const serializer = new SchemaRegistrySerializer({
+      registry,
+      subjectStrategy: "RecordNameStrategy",
+      recordName: (r) => `com.acme.${String((r.payload as { kind: string }).kind)}`,
+    });
+
+    await serializer.serialize(record({ topic: "orders", payload: { kind: "OrderCreated" } }));
+    await serializer.serialize(record({ topic: "orders", payload: { kind: "OrderCancelled" } }));
+
+    expect(registry.encodes.map((e) => e.id)).toEqual([1, 2]);
+  });
+
+  it("a schema keyed by subject wins over the topic entry", async () => {
+    const registry = new FakeRegistry();
+    const created = { type: "AVRO" as const, schema: '{"name":"OrderCreated"}' };
+    const cancelled = { type: "AVRO" as const, schema: '{"name":"OrderCancelled"}' };
+    const serializer = new SchemaRegistrySerializer({
+      registry,
+      subjectStrategy: "RecordNameStrategy",
+      recordName: (r) => String((r.payload as { kind: string }).kind),
+      schemas: { orders: created, OrderCancelled: cancelled },
+    });
+
+    await serializer.serialize(record({ topic: "orders", payload: { kind: "OrderCancelled" } }));
+
+    expect(registry.registered).toEqual([{ schema: cancelled, subject: "OrderCancelled" }]);
+  });
+});

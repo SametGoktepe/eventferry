@@ -122,3 +122,59 @@ describe("classifyKafkajsError — defaults & junk", () => {
     expect(classifyKafkajsError(new Error("oops"))).toBe("retriable");
   });
 });
+
+describe("classifyKafkajsError — review fixes", () => {
+  const proto = (type: string, code: number) =>
+    Object.assign(new Error(type), {
+      name: "KafkaJSProtocolError",
+      type,
+      code,
+      retriable: false,
+    });
+
+  it.each([
+    ["INVALID_TXN_STATE", 48, "fatal"],
+    ["TRANSACTION_COORDINATOR_FENCED", 52, "fenced"],
+    ["OUT_OF_ORDER_SEQUENCE_NUMBER", 45, "fenced"],
+    ["UNKNOWN_PRODUCER_ID", 59, "fenced"],
+    ["RECORD_LIST_TOO_LARGE", 18, "poison"],
+    ["INVALID_TOPIC_EXCEPTION", 17, "poison"],
+  ])("%s → %s", (type, code, want) => {
+    expect(classifyKafkajsError(proto(type, code))).toBe(want);
+    // The numeric fallback agrees with the type string.
+    expect(classifyKafkajsError({ code })).toBe(want);
+  });
+
+  it("KafkaJSSASLAuthenticationError → fatal", () => {
+    const e = Object.assign(new Error("auth"), {
+      name: "KafkaJSSASLAuthenticationError",
+      retriable: false,
+    });
+    expect(classifyKafkajsError(e)).toBe("fatal");
+  });
+
+  it("honours kafkajs's own retriable=false flag for unmapped errors", () => {
+    expect(classifyKafkajsError(proto("SOME_NEW_ERROR", 999))).toBe("fatal");
+  });
+
+  it("classifies retries-exceeded by its cause, so a transient outage stays retriable", () => {
+    const cause = Object.assign(new Error("ECONNREFUSED"), {
+      name: "KafkaJSConnectionError",
+      retriable: true,
+    });
+    const e = Object.assign(new Error("retries exceeded"), {
+      name: "KafkaJSNumberOfRetriesExceeded",
+      retriable: false,
+      cause,
+    });
+    expect(classifyKafkajsError(e)).toBe("retriable");
+  });
+
+  it("lock timeouts stay retriable even though kafkajs marks them non-retriable", () => {
+    const e = Object.assign(new Error("lock"), {
+      name: "KafkaJSLockTimeout",
+      retriable: false,
+    });
+    expect(classifyKafkajsError(e)).toBe("retriable");
+  });
+});

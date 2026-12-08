@@ -104,13 +104,16 @@ describe("KafkaJsDriver", () => {
     await d.sendBatch([msg()]);
     const arg = d.fake.sends[0];
     expect(arg.acks).toBe(1);
-    expect(arg.topicMessages[0].compression).toBe("gzip");
+    // kafkajs reads only a top-level numeric codec (CompressionTypes.GZIP = 1).
+    expect(arg.compression).toBe(1);
+    expect(arg.topicMessages[0].compression).toBeUndefined();
   });
 
   it('omits compression when set to "none"', async () => {
     const d = new TestKjsDriver({ brokers: ["x"], compression: "none" });
     await d.connect();
     await d.sendBatch([msg()]);
+    expect(d.fake.sends[0].compression).toBeUndefined();
     expect(d.fake.sends[0].topicMessages[0].compression).toBeUndefined();
   });
 
@@ -153,5 +156,55 @@ describe("KafkaJsDriver", () => {
       expect(d.fake.aborted).toBe(1);
       expect(d.fake.committed).toBe(0);
     });
+  });
+});
+
+describe("KafkaJsDriver connect lifecycle", () => {
+  class CountingDriver extends KafkaJsDriver {
+    created = 0;
+    constructor(private readonly make: () => FakeProducer) {
+      super({ brokers: ["x"] });
+    }
+    protected override async createProducer() {
+      this.created++;
+      return this.make() as any;
+    }
+  }
+
+  it("a failed connect leaves the driver disconnected", async () => {
+    const broken = new FakeProducer();
+    broken.connect = async () => {
+      throw new Error("broker down");
+    };
+    const d = new CountingDriver(() => broken);
+    await expect(d.connect()).rejects.toThrow("broker down");
+    await expect(d.sendBatch([msg()])).rejects.toThrow(/not connected/);
+  });
+
+  it("a second connect() does not create a second producer", async () => {
+    const d = new CountingDriver(() => new FakeProducer());
+    await d.connect();
+    await d.connect();
+    expect(d.created).toBe(1);
+  });
+
+  it("overlapping connect() calls share one producer (no txn-id fencing)", async () => {
+    const d = new CountingDriver(() => new FakeProducer());
+    await Promise.all([d.connect(), d.connect()]);
+    expect(d.created).toBe(1);
+  });
+
+  it("a failed connect disconnects the half-open producer", async () => {
+    const broken = new FakeProducer();
+    let disconnects = 0;
+    broken.connect = async () => {
+      throw new Error("broker down");
+    };
+    broken.disconnect = async () => {
+      disconnects++;
+    };
+    const d = new CountingDriver(() => broken);
+    await expect(d.connect()).rejects.toThrow("broker down");
+    expect(disconnects).toBe(1);
   });
 });

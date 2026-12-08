@@ -4,6 +4,7 @@ import type {
   PublishableMessage,
   PublishResult,
   Publisher,
+  Serializer,
 } from "@eventferry/core";
 import {
   PostgresStreamingRelay,
@@ -104,9 +105,16 @@ class FakeStream implements ReplicationStream {
 }
 
 class TestStreamingRelay extends PostgresStreamingRelay {
-  readonly fakeStream = new FakeStream();
+  readonly streams: FakeStream[] = [];
+  protected override readonly streamRestartBaseMs = 5;
+  /** The stream the relay opened last (a restart opens a fresh one). */
+  get fakeStream(): FakeStream {
+    return this.streams[this.streams.length - 1]!;
+  }
   protected override createReplicationStream(): ReplicationStream {
-    return this.fakeStream;
+    const stream = new FakeStream();
+    this.streams.push(stream);
+    return stream;
   }
 }
 
@@ -115,6 +123,7 @@ function makeRelay(opts: {
   publisher?: FakePublisher;
   markPublished?: boolean;
   onError?: (e: Error) => void;
+  serializer?: Serializer;
 }) {
   const store = opts.store ?? new FakeStore();
   const publisher = opts.publisher ?? new FakePublisher();
@@ -127,6 +136,7 @@ function makeRelay(opts: {
       publication: "outbox_pub",
     },
     markPublished: opts.markPublished,
+    serializer: opts.serializer,
     failedPollIntervalMs: 60_000,
     hooks: opts.onError ? { onError: opts.onError } : undefined,
   });
@@ -257,19 +267,139 @@ describe("PostgresStreamingRelay", () => {
       await relay.stop();
     });
 
-    it("stops confirming keepalive LSNs after a batch failed, so a restart re-streams it", async () => {
+    it("ignores keepalives from a stream that was replaced after a failure", async () => {
       const publisher = new FakePublisher();
       publisher.publish = async () => {
         throw new Error("broker down");
       };
       const { relay } = makeRelay({ publisher, onError: () => {} });
       await relay.start();
-      relay.fakeStream.insert(row({ id: "1" }));
-      await relay.fakeStream.commit("0/AB");
-      await flush();
-      await relay.fakeStream.keepalive("0/F0");
-      expect(relay.fakeStream.acked).toEqual(["0/0"]);
+      const first = relay.fakeStream;
+      first.insert(row({ id: "1" }));
+      await first.commit("0/AB");
+      await first.keepalive("0/F0");
+      expect(first.acked).toEqual([]);
       await relay.stop();
     });
+  });
+});
+
+describe("PostgresStreamingRelay restart", () => {
+  it("an unserializable record is handed to the retry loop instead of failing the commit", async () => {
+    const { relay, store, publisher } = makeRelay({
+      onError: () => {},
+      serializer: {
+        contentType: "application/json",
+        serialize: (r) => {
+          if (r.id === "2") throw new Error("schema rejected");
+          return Buffer.from("{}");
+        },
+      },
+    });
+    await relay.start();
+    relay.fakeStream.insert(row({ id: "1" }));
+    relay.fakeStream.insert(row({ id: "2" }));
+    await relay.fakeStream.commit("0/AB");
+    await flush();
+
+    expect(publisher.published.map((m) => m.recordId)).toEqual(["1"]);
+    expect(store.failed).toEqual([{ id: "2", status: "failed" }]);
+    expect(relay.fakeStream.acked).toContain("0/AB"); // no restart/replay loop
+    expect(relay.streams).toHaveLength(1);
+    await relay.stop();
+  });
+
+  it("a failed batch restarts the stream so the unacknowledged commit is re-streamed", async () => {
+    let calls = 0;
+    const publisher = new FakePublisher();
+    const publish = publisher.publish.bind(publisher);
+    publisher.publish = async (m) => {
+      if (calls++ === 0) throw new Error("broker down");
+      return publish(m);
+    };
+    const { relay, store } = makeRelay({ publisher, onError: () => {} });
+    await relay.start();
+
+    const first = relay.fakeStream;
+    first.insert(row({ id: "1" }));
+    await first.commit("0/AB");
+    await flush();
+
+    expect(first.acked).not.toContain("0/AB");
+    expect(first.stopped).toBe(1);
+    expect(relay.streams).toHaveLength(2);
+
+    // The fresh stream resumes from confirmed_flush_lsn and re-delivers the commit.
+    const second = relay.fakeStream;
+    second.insert(row({ id: "1" }));
+    await second.commit("0/AB");
+    await flush();
+
+    expect(store.done).toEqual(["1"]);
+    expect(second.acked).toContain("0/AB");
+    await relay.stop();
+  });
+
+  it("does not acknowledge later commits queued behind a failed one", async () => {
+    const publisher = new FakePublisher();
+    const publish = publisher.publish.bind(publisher);
+    publisher.publish = async (m) => {
+      if (m.some((x) => x.recordId === "1")) throw new Error("broker down");
+      return publish(m);
+    };
+    const { relay } = makeRelay({ publisher, onError: () => {} });
+    await relay.start();
+
+    const first = relay.fakeStream;
+    first.insert(row({ id: "1" }));
+    void first.commit("0/AB");
+    first.insert(row({ id: "2" }));
+    await first.commit("0/AC");
+    await flush();
+
+    expect(first.acked).toEqual([]);
+    expect(publisher.published).toEqual([]);
+    await relay.stop();
+  });
+
+  it("a stream error restarts with a fresh stream and drops the partial transaction", async () => {
+    const { relay, publisher } = makeRelay({ onError: () => {} });
+    await relay.start();
+
+    const first = relay.fakeStream;
+    first.insert(row({ id: "1" })); // no commit yet
+    first.fail(new Error("connection reset"));
+    first.fail(new Error("subscribe rejected")); // the same drop, reported twice
+    await flush();
+
+    expect(relay.streams).toHaveLength(2);
+    await relay.fakeStream.commit("0/AD"); // an empty commit on the new stream
+    await flush();
+    expect(publisher.published).toEqual([]);
+    await relay.stop();
+  });
+
+  it("stop() cancels a pending restart", async () => {
+    const { relay } = makeRelay({ onError: () => {} });
+    await relay.start();
+    relay.fakeStream.fail(new Error("connection reset"));
+    await relay.stop();
+    await flush();
+    expect(relay.streams).toHaveLength(1);
+  });
+
+  it("a throwing hook does not fail the batch (no restart loop)", async () => {
+    const { relay, store } = makeRelay({});
+    (relay as unknown as { hooks: { onPublished: () => void } }).hooks.onPublished = () => {
+      throw new Error("hook broke");
+    };
+    await relay.start();
+    relay.fakeStream.insert(row({ id: "1" }));
+    await relay.fakeStream.commit("0/AB");
+    await flush();
+    expect(store.done).toEqual(["1"]);
+    expect(relay.fakeStream.acked).toContain("0/AB");
+    expect(relay.streams).toHaveLength(1);
+    await relay.stop();
   });
 });
