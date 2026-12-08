@@ -120,6 +120,11 @@ export async function setup(): Promise<void> {
   process.env.MYSQL_USER = "eventferry";
   process.env.MYSQL_PASSWORD = "test";
   process.env.MYSQL_DATABASE = "eventferry";
+  process.env.MYSQL_ROOT_PASSWORD = "test";
+  // CA of the certificate mysqld auto-generates at first boot, for TLS tests.
+  const ca = await mysql.exec(["cat", "/var/lib/mysql/ca.pem"]);
+  if (ca.exitCode !== 0) throw new Error(`reading MySQL ca.pem: ${ca.output}`);
+  process.env.MYSQL_CA_PEM = ca.output;
   process.env.MARIADB_HOST = mariadb.getHost();
   process.env.MARIADB_PORT = String(mariadb.getMappedPort(3306));
   process.env.MARIADB_USER = "eventferry";

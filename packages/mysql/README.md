@@ -145,11 +145,28 @@ const relay = new MysqlBinlogRelay({
     table: "outbox",
     // serverId: 1_000_001,        // override if you have multiple readers
     // startPosition: { filename: "mysql-bin.000042", position: 12345 },
+    // ssl: { ca: fs.readFileSync("ca.pem") },   // see "TLS and MySQL 8 auth" below
   },
 });
 await relay.start();
 process.on("SIGTERM", () => relay.stop());
 ```
+
+**TLS and MySQL 8 auth:**
+
+MySQL 8 users default to `caching_sha2_password`. Over plain TCP, that plugin
+sends the password encrypted with the server's RSA public key, and since
+mysql2 3.23.1 the driver no longer fetches that key unasked. A reader on plain
+TCP then fails with *"...needs the server's RSA public key..."* whenever the
+server has not cached the user's credentials (after a restart, or before the
+user's first TLS login). Pick one:
+
+- `ssl` (recommended): an SSL profile name such as `"Amazon RDS"`, or mysql2
+  `SslOptions` such as `{ ca: fs.readFileSync("ca.pem") }`. It is passed to
+  mysql2 unchanged, so `rejectUnauthorized` defaults to `true`.
+- `allowPublicKeyRetrieval: true`: lets mysql2 fetch the key over plain TCP.
+  The key is not verified, so anyone on the network path can read the
+  password. Use it only on a trusted network, such as a local container.
 
 **Position persistence (at-least-once across restarts):**
 
