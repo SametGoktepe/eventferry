@@ -287,11 +287,9 @@ with its own deployment-target constraints:
 | ----------------------------- | -------------- | ------------------------------------------------------- | --------------------------------- |
 | Polling only (default)        | 250ms–1s       | All targets                                             | —                                 |
 | Service Broker waker (below)  | sub-second     | On-prem SQL Server, Azure SQL Managed Instance          | Azure SQL Database                |
-| CDC-driven waker (separate)   | sub-second     | On-prem SQL Server with SQL Server Agent                | Azure SQL Database, Azure SQL MI* |
+| CDC-driven waker (separate)   | sub-second     | On-prem SQL Server with SQL Server Agent, Azure SQL Managed Instance | Azure SQL Database, SQL Server Express |
 
-\* Azure SQL MI has CDC but SQL Agent semantics differ enough that the CDC
-relay is currently scoped to on-prem only — see
-`@eventferry/mssql-cdc-relay` for the current target matrix.
+See `@eventferry/mssql-cdc-relay` for the full target matrix.
 
 ## Sub-second wake with Service Broker (optional)
 
@@ -428,8 +426,8 @@ between polling and Service Broker without taking on the extra pool.
 A SQL Server CDC streaming relay (the rough equivalent of `MysqlBinlogRelay`
 or `PostgresStreamingRelay`) is shipped as a separate
 **`@eventferry/mssql-cdc-relay`** package. It targets on-prem SQL Server
-with **SQL Server Agent** enabled, and is **not** available on Azure SQL
-Database (no SQL Agent). Use it instead of the Service Broker waker when
+with **SQL Server Agent** enabled and Azure SQL Managed Instance, and is
+**not** available on Azure SQL Database or SQL Server Express (no SQL Agent). Use it instead of the Service Broker waker when
 you already have CDC enabled for analytics / downstream replication and
 want the relay to piggyback on the same change-table tailing.
 
@@ -444,8 +442,8 @@ Two reasons it's not bundled into `@eventferry/mssql`:
    contract that's substantively different from the polling claim loop.
    It's its own package.
 
-If you need log-based streaming on SQL Server today: on-prem → use
-`@eventferry/mssql-cdc-relay`. Azure SQL DB → polling or tune
+If you need log-based streaming on SQL Server today: on-prem or Managed
+Instance → use `@eventferry/mssql-cdc-relay`. Azure SQL DB → polling or tune
 `pollIntervalMs` down on `@eventferry/mssql`.
 
 ## Retention

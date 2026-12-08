@@ -42,13 +42,11 @@
  *     v0 watermark advance silenced further wakes.
  *   - READ-ONLY-REPLICA REFUSAL (high): probes
  *     `DATABASEPROPERTYEX(DB_NAME(),'Updateability')` at startup; on
- *     `READ_ONLY` raises `MssqlCdcReadOnlyReplicaError`. Periodic
- *     `sys.fn_hadr_is_primary_replica(DB_NAME())` re-probe (when on AG)
- *     surfaces via `onError` if the pool resolves to a secondary
- *     mid-flight.
- *   - DISABLED-CAPTURE DETECTION (high): catches msg 208 ('Invalid
- *     object name cdc...') as `MssqlCdcCaptureDisabledError` — covers
- *     the `sp_cdc_disable_db` race that v0 missed.
+ *     `READ_ONLY` raises `MssqlCdcReadOnlyReplicaError` from `start()`.
+ *   - DISABLED-CAPTURE DETECTION (high): a NULL min/max LSN surfaces
+ *     `MssqlCdcCaptureDisabledError` via `onError`; msg 208 ('Invalid
+ *     object name cdc...') during the fetch is swallowed server-side so
+ *     the `sp_cdc_disable_db` race does not throw.
  *   - CAPTURE INSTANCE GRAMMAR (high): regex tightened to 100 chars
  *     `/^[a-zA-Z_][a-zA-Z0-9_]{0,99}$/` (sysname constraint for
  *     `cdc.<ci>_CT` is 128 chars minus `_CT` and schema prefix). Also
@@ -69,9 +67,6 @@
  *     object, updated by replace (no mid-cycle partial reads).
  *   - LIFETIME RESILIENCE: if onError throws, persistWatermark still
  *     runs (try/catch wrapped); avoids infinite re-fire loops.
- *   - SHARED EDITION ERROR BASE: `MssqlCdcUnsupportedEngineError`
- *     extends the shared `MssqlEngineEditionUnsupportedError` for
- *     uniform `instanceof` handling.
  */
 
 import type { Logger, Waker } from "@eventferry/core";

@@ -1,4 +1,12 @@
-export { MssqlCdcWaker } from "./waker.js";
+export {
+  MssqlCdcWaker,
+  MssqlCdcRetentionOverrunError,
+  MssqlCdcCaptureDisabledError,
+  MssqlCdcWatermarkMissingError,
+  MssqlCdcUnsupportedEngineError,
+  MssqlCdcReadOnlyReplicaError,
+  MssqlCdcStuckError,
+} from "./waker.js";
 export type { MssqlCdcWakerOptions } from "./waker.js";
 export { MssqlCdcRelay } from "./relay.js";
 export { createCdcEnablementSql } from "./setup.js";

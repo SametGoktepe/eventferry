@@ -42,8 +42,8 @@ the CDC capture cadence) without the polling-cost / latency trade-off.
 - **SQL Server Agent must be running** — CDC is built on the capture job
   (`cdc.<db>_capture`) and the cleanup job (`cdc.<db>_cleanup`), both
   scheduled by SQL Agent. If Agent is stopped, the change table stops
-  receiving rows, `MssqlCdcWaker` stops firing, and you'll trip
-  `CdcCaptureJobStoppedError` (see [Failure modes](#failure-modes)).
+  receiving rows and `MssqlCdcWaker` stops firing, without raising an error
+  (see [Failure modes](#capture-job-stopped-no-error)).
 - **Permissions**:
   - **Setup** (one-time, via `createCdcEnablementSql`): `db_owner` —
     `sys.sp_cdc_enable_db` and `sys.sp_cdc_enable_table` both require it.
@@ -69,10 +69,10 @@ On Azure SQL Database you have two options:
 - Wait for the planned **`MssqlServiceBrokerWaker`** (Service Broker is
   available on Azure SQL DB and gives a notification-driven waker without CDC).
 
-This package will throw `CdcNotEnabledError` at runtime if you point it at
-Azure SQL Database, but the SKU check happens lazily on the first capture
-probe — fail fast in your bootstrap by calling
-`createCdcEnablementSql` against a non-SQL-DB environment first.
+The script from `createCdcEnablementSql` refuses to run on Azure SQL Database
+(it checks `EngineEdition = 5` and raises an error before changing anything).
+`MssqlCdcWaker` itself has no Azure SQL Database check, so run the setup
+script in your bootstrap to fail fast.
 
 ## Install
 
@@ -196,79 +196,119 @@ and lets the engine do range comparisons without conversion.
 
 ## Failure modes
 
-The waker surfaces four typed errors. None of them are recoverable by
-retrying inside the waker — they all require an operator decision.
+`MssqlCdcWaker` raises six error classes. All are exported from the package
+root (and from `@eventferry/all`), so you can match them with `instanceof`.
+Each also sets `err.name` to its class name, for logs and metrics. Three are
+thrown by `start()`. The other three go to `onError` while the waker keeps
+running. Outbox rows are never lost in any of these cases: the relay's
+polling backstop keeps draining the outbox, so the cost is latency, not
+correctness.
 
-### `CdcNotEnabledError`
+```ts
+import {
+  MssqlCdcWaker,
+  MssqlCdcRetentionOverrunError,
+  MssqlCdcStuckError,
+} from "@eventferry/mssql-cdc-relay";
 
-Thrown on startup when `sys.databases.is_cdc_enabled = 0`, or when
-`sys.tables.is_tracked_by_cdc = 0` for the outbox table, or when the
-capture instance `dbo_<table>` doesn't exist in `cdc.change_tables`.
+const waker = new MssqlCdcWaker({
+  pool: cdcPool,
+  onError: (err) => {
+    if (err instanceof MssqlCdcRetentionOverrunError) {
+      logger.error("CDC retention overrun", { minLsn: err.minLsnHex });
+    } else if (err instanceof MssqlCdcStuckError) {
+      logger.error("CDC waker stuck", { last: err.lastUnderlyingMessage });
+    }
+  },
+});
+```
 
-**What it means.** CDC was never enabled, or someone ran
-`sys.sp_cdc_disable_table` / `sys.sp_cdc_disable_db`.
+| Error                            | Raised by        | Extra fields                                     |
+| -------------------------------- | ---------------- | ------------------------------------------------ |
+| `MssqlCdcUnsupportedEngineError` | `start()` throws | `engineEdition`                                  |
+| `MssqlCdcReadOnlyReplicaError`   | `start()` throws | none                                             |
+| `MssqlCdcWatermarkMissingError`  | `start()` throws | `captureInstance`                                |
+| `MssqlCdcRetentionOverrunError`  | `onError`        | `captureInstance`, `watermarkHex`, `minLsnHex`   |
+| `MssqlCdcCaptureDisabledError`   | `onError`        | `captureInstance`                                |
+| `MssqlCdcStuckError`             | `onError`        | `consecutiveFailures`, `lastUnderlyingMessage`   |
 
-**What to do.** Re-run `createCdcEnablementSql` as a principal with `db_owner`.
-If you're on Azure SQL Database, this error is permanent — switch to the
-polling relay or wait for `MssqlServiceBrokerWaker`.
+### `MssqlCdcUnsupportedEngineError`
 
-### `CdcRetentionExceededError`
+Thrown by `start()` on engine edition 4 (SQL Server Express), which has no
+SQL Server Agent and so no CDC. Use the polling relay from
+`@eventferry/mssql`. Azure SQL Database (edition 5) is refused earlier, by
+the `createCdcEnablementSql` script.
 
-Raised (as `MssqlCdcRetentionOverrunError`, via `onError`) when the
-watermark's `last_lsn` is **older than**
-`sys.fn_cdc_get_min_lsn('dbo_outbox')`. CDC has a retention window (default
-72h) and the cleanup job hard-deletes rows older than that from the change
-table. If the relay was down longer than retention, the watermark points at
-an LSN that no longer exists in the change table.
+### `MssqlCdcReadOnlyReplicaError`
 
-**What it means.** The waker cannot replay the gap because CDC has already
-forgotten about it. **The outbox rows themselves are not lost** — they're
-still in `dbo.outbox`, claimable by the polling backstop. But the waker
-needs to know whether to skip the gap (and rely on the polling backstop to
-clean it up) or fail loudly.
+Thrown by `start()` when the database is `READ_ONLY`: an Always On readable
+secondary, a log-shipping standby, or `RESTORE WITH STANDBY`. The waker
+writes its watermark, so point the pool at the writable primary.
 
-**What to do.** This error is **fail-loud by default** to surface the
-operational problem. To recover, the operator should:
+### `MssqlCdcWatermarkMissingError`
 
-1. Nothing to reset: the waker reports the overrun once, clamps `last_lsn`
-   to `sys.fn_cdc_get_min_lsn(...)` and keeps going. The polling backstop
-   delivers any rows in the gap.
-2. Alert on the error — it means wakes were lost for the gap.
-3. Investigate why the relay was down longer than CDC retention — usually
-   either retention is too short for your deployment cadence
-   (`sys.sp_cdc_change_job @job_type = 'cleanup', @retention = 4320` for
-   72h) or your deploy/incident took too long.
+Thrown by `start()` when the watermark table has no row for the capture
+instance. Re-run `createCdcEnablementSql` to re-seed it. The waker does not
+create the row itself, because seeding it at "now" could skip a backlog.
 
-### `WatermarkBelowMinLsnError`
+### `MssqlCdcRetentionOverrunError`
 
-Variant of the above raised when the watermark is non-`NULL` but **below**
-`min_lsn` by a margin too large to be a clock skew or capture-job lag
-explanation — i.e. clearly a stale state. Separated so monitoring can
-distinguish "we were down for 80h" (`CdcRetentionExceededError`) from "the
-watermark looks corrupted" (`WatermarkBelowMinLsnError`).
+Passed to `onError` when the watermark's `last_lsn` is older than
+`sys.fn_cdc_get_min_lsn(<capture instance>)`. CDC keeps changes for a
+retention window (default 72h), and the cleanup job deletes older rows from
+the change table. If the relay was down longer than that, the watermark
+points at an LSN that no longer exists.
 
-**What to do.** Same recovery as `CdcRetentionExceededError`, plus
-investigate how the watermark got into that state — usually a manual edit
-or a bad rollback.
+The waker does not stop. In the same cycle it moves the watermark up to
+`min_lsn` and wakes for the changes still in `[min_lsn, max_lsn]`. Wakes for
+the missed range are lost, but the rows themselves are still in the outbox
+table and the polling backstop delivers them.
 
-### `CdcCaptureJobStoppedError`
+**What to do.** Alert on it, then find out why the relay was down longer
+than CDC retention. Either retention is too short for your deploy cadence
+(`EXEC sys.sp_cdc_change_job @job_type = 'cleanup', @retention = 4320` sets
+72h, in minutes) or the outage ran long.
 
-Thrown when the waker observes `sys.fn_cdc_get_max_lsn()` stuck at the same
-value for longer than `captureStalenessThresholdMs` (default 60s) while
-the outbox table is receiving commits. This is the symptom of a stopped
-SQL Agent or a disabled capture job.
+### `MssqlCdcCaptureDisabledError`
 
-**What it means.** New outbox rows are landing in `dbo.outbox` (the
-business transactions are committing fine), but CDC isn't tailing the log
-into the change table, so the waker is blind to them. The polling backstop
-in the underlying relay will still drain the outbox — latency degrades from
-sub-second to `pollIntervalMs`, but nothing is lost.
+Passed to `onError` when `sys.fn_cdc_get_min_lsn(<capture instance>)` or
+`sys.fn_cdc_get_max_lsn()` returns `NULL`, which the waker treats as CDC
+being disabled (for example after `sys.sp_cdc_disable_table` or
+`sys.sp_cdc_disable_db`). The waker goes idle and stops
+firing wakes, and polling keeps draining the outbox. It reports once per
+disable, not every cycle.
 
-**What to do.** Check SQL Agent (`SELECT * FROM msdb.dbo.sysjobs WHERE name
-LIKE 'cdc.%_capture'`), check `sys.dm_cdc_log_scan_sessions` for capture
-errors, and restart the capture job
-(`EXEC sys.sp_cdc_start_job @job_type = 'capture'`). The waker recovers
-automatically once `max_lsn` advances again.
+**What to do.** Re-run `createCdcEnablementSql` as a `db_owner` principal.
+The waker resumes on its next cycle without a restart.
+
+### `MssqlCdcStuckError`
+
+Passed to `onError` after 5 consecutive failed poll cycles (dropped
+connections, missing permissions, a dropped watermark table and so on). The
+waker keeps retrying with exponential backoff and jitter, capped at 30s. It
+reports once per failure streak, and the count resets on the first
+successful cycle. `lastUnderlyingMessage` holds the last cycle's error.
+
+### Capture job stopped (no error)
+
+If SQL Server Agent or the `cdc.<db>_capture` job stops, the change table
+stops receiving rows and the waker sees nothing new. The waker raises no
+error for this. Wakes stop, and latency falls back to the relay's
+`pollIntervalMs`. Check Agent (`SELECT * FROM msdb.dbo.sysjobs WHERE name
+LIKE 'cdc.%_capture'`) and `sys.dm_cdc_log_scan_sessions`, then restart the
+job with `EXEC sys.sp_cdc_start_job @job_type = 'capture'`. The waker picks
+up again once `max_lsn` advances.
+
+### Deprecated error classes
+
+`CdcRelayError`, `CdcNotEnabledError`, `CdcRetentionExceededError`,
+`WatermarkBelowMinLsnError` and `CdcCaptureJobStoppedError` are still
+exported so existing imports compile, but nothing in this package throws
+them, so code that catches them never matches. They are deprecated and will
+be removed in the next major version. Use `MssqlCdcCaptureDisabledError`
+instead of `CdcNotEnabledError`, and `MssqlCdcRetentionOverrunError` instead
+of `CdcRetentionExceededError` or `WatermarkBelowMinLsnError`. There is no
+replacement for `CdcCaptureJobStoppedError` (see above).
 
 ## Running outside Azure
 
