@@ -98,6 +98,9 @@ class FakeStream implements ReplicationStream {
   fail(err: Error): void {
     this.handlers?.onError(err);
   }
+  keepalive(lsn: string): void | Promise<void> {
+    return this.handlers?.onKeepalive(lsn);
+  }
 }
 
 class TestStreamingRelay extends PostgresStreamingRelay {
@@ -211,5 +214,62 @@ describe("PostgresStreamingRelay", () => {
     expect(msg?.headers["content-type"]).toBe("application/json");
 
     await relay.stop();
+  });
+
+  describe("server keepalives", () => {
+    it("confirms the keepalive LSN when idle, so the slot advances while the outbox is quiet", async () => {
+      const { relay } = makeRelay({});
+      await relay.start();
+      await relay.fakeStream.keepalive("0/F0");
+      expect(relay.fakeStream.acked).toEqual(["0/F0"]);
+      await relay.stop();
+    });
+
+    it("re-sends the last acknowledged LSN while a transaction is still buffered", async () => {
+      const { relay } = makeRelay({});
+      await relay.start();
+      await relay.fakeStream.commit("0/AB");
+      await flush();
+      relay.fakeStream.insert(row({ id: "9" }));
+      await relay.fakeStream.keepalive("0/F0");
+      expect(relay.fakeStream.acked).toEqual(["0/AB", "0/AB"]);
+      await relay.stop();
+    });
+
+    it("never advances past a commit that is still being published", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const publisher = new FakePublisher();
+      const publish = publisher.publish.bind(publisher);
+      publisher.publish = async (m) => {
+        await gate;
+        return publish(m);
+      };
+      const { relay } = makeRelay({ publisher });
+      await relay.start();
+      relay.fakeStream.insert(row({ id: "1" }));
+      const committed = relay.fakeStream.commit("0/AB");
+      await relay.fakeStream.keepalive("0/F0");
+      expect(relay.fakeStream.acked).toEqual(["0/0"]);
+      release();
+      await committed;
+      expect(relay.fakeStream.acked).toEqual(["0/0", "0/AB"]);
+      await relay.stop();
+    });
+
+    it("stops confirming keepalive LSNs after a batch failed, so a restart re-streams it", async () => {
+      const publisher = new FakePublisher();
+      publisher.publish = async () => {
+        throw new Error("broker down");
+      };
+      const { relay } = makeRelay({ publisher, onError: () => {} });
+      await relay.start();
+      relay.fakeStream.insert(row({ id: "1" }));
+      await relay.fakeStream.commit("0/AB");
+      await flush();
+      await relay.fakeStream.keepalive("0/F0");
+      expect(relay.fakeStream.acked).toEqual(["0/0"]);
+      await relay.stop();
+    });
   });
 });

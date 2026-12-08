@@ -14,6 +14,14 @@ function msg(over: Partial<PublishableMessage> = {}): PublishableMessage {
   };
 }
 
+// Mirrors @confluentinc/kafka-javascript's compat layer, which throws
+// ERR__INVALID_ARG when these keys appear on send options.
+function assertNoGlobalSendOptions(args: any) {
+  for (const k of ["acks", "timeout", "compression"]) {
+    if (Object.hasOwn(args, k)) throw new Error(`send option ${k} not allowed`);
+  }
+}
+
 /** confluent's KafkaJS-compatible API sends one call per topic. */
 class FakeProducer {
   connected = false;
@@ -31,6 +39,7 @@ class FakeProducer {
   }
   async send(args: any) {
     if (this.failOnSend) throw new Error("send failed");
+    assertNoGlobalSendOptions(args);
     this.sends.push(args);
   }
   async transaction() {
@@ -38,6 +47,7 @@ class FakeProducer {
     return {
       async send(args: any) {
         if (self.failOnSend) throw new Error("txn send failed");
+        assertNoGlobalSendOptions(args);
         self.txnSends.push(args);
       },
       async commit() {
@@ -70,8 +80,12 @@ describe("ConfluentDriver", () => {
     await expect(d.sendBatch([msg()])).rejects.toThrow(/not connected/);
   });
 
-  it("sends once per topic and defaults acks to -1", async () => {
-    const d = new TestConfluentDriver({ brokers: ["x"] });
+  it("sends once per topic without per-send acks/compression", async () => {
+    const d = new TestConfluentDriver({
+      brokers: ["x"],
+      acks: 1,
+      compression: "snappy",
+    });
     await d.connect();
     const results = await d.sendBatch([
       msg({ recordId: "1", topic: "a" }),
@@ -79,26 +93,19 @@ describe("ConfluentDriver", () => {
     ]);
     expect(results.every((r) => r.ok)).toBe(true);
     expect(d.fake.sends).toHaveLength(2);
-    expect(d.fake.sends.every((s) => s.acks === -1)).toBe(true);
   });
 
-  it("wires through acks and compression (the v0.1 gap)", async () => {
+  it("sends transactional batches without per-send acks/compression", async () => {
     const d = new TestConfluentDriver({
       brokers: ["x"],
-      acks: 1,
-      compression: "snappy",
+      transactional: true,
+      transactionalId: "tx-1",
+      compression: "gzip",
     });
     await d.connect();
-    await d.sendBatch([msg()]);
-    expect(d.fake.sends[0].acks).toBe(1);
-    expect(d.fake.sends[0].compression).toBe("snappy");
-  });
-
-  it('omits compression when set to "none"', async () => {
-    const d = new TestConfluentDriver({ brokers: ["x"], compression: "none" });
-    await d.connect();
-    await d.sendBatch([msg()]);
-    expect(d.fake.sends[0].compression).toBeUndefined();
+    const results = await d.sendBatch([msg()]);
+    expect(results[0]?.ok).toBe(true);
+    expect(d.fake.txnSends).toHaveLength(1);
   });
 
   it("reports failure when a send throws", async () => {

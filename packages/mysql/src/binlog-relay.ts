@@ -274,7 +274,7 @@ function createZongjiBinlogStream(config: BinlogReplicationConfig): BinlogStream
         const name = evt.getEventName?.();
         if (name === "rotate") {
           current = {
-            filename: (evt.nextBinlog as string) ?? current.filename,
+            filename: evt.binlogName ?? current.filename,
             position: (evt.position as number) ?? 0,
           };
           return;
@@ -321,8 +321,18 @@ function createZongjiBinlogStream(config: BinlogReplicationConfig): BinlogStream
       if (config.startPosition) {
         startOpts["filename"] = config.startPosition.filename;
         startOpts["position"] = config.startPosition.position;
+      } else {
+        // Without this zongji dumps from the OLDEST binlog and every historical
+        // outbox INSERT is republished.
+        startOpts["startAtEnd"] = true;
       }
-      zongji.start(startOpts);
+      // Resolve only once zongji has pinned its start position, so a row
+      // committed after relay.start() returns is never missed in tail mode.
+      await new Promise<void>((resolve, reject) => {
+        zongji.once("ready", resolve);
+        zongji.once("error", reject);
+        zongji.start(startOpts);
+      });
     },
     async acknowledge(_position: BinlogPosition): Promise<void> {
       // MySQL has no native server-side ack. Position tracking lives in the
@@ -339,7 +349,8 @@ function createZongjiBinlogStream(config: BinlogReplicationConfig): BinlogStream
 /** Minimal shape of a zongji binlog event we look at. */
 interface BinlogEventLike {
   getEventName?(): string;
-  nextBinlog?: string;
+  /** ROTATE: name of the next binlog file. */
+  binlogName?: string;
   position?: number;
   nextPosition?: number;
   tableMap?: Record<string, { tableName: string }>;

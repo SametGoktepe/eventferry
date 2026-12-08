@@ -92,17 +92,20 @@ import {
 import { Relay } from "@eventferry/core";
 import { KafkaPublisher } from "@eventferry/kafka";
 
-// 1) Build and connect the pool (same as @eventferry/mssql).
-const pool = await new sql.ConnectionPool({
+// 1) Build and connect the pools: one for the store, one for the waker.
+const config: sql.config = {
   server: "localhost",
   user: "sa",
   password: "...",
   database: "shop",
   options: { encrypt: true, trustServerCertificate: false },
   requestTimeout: 30_000,
-}).connect();
+};
+const pool = await new sql.ConnectionPool(config).connect();
+const cdcPool = await new sql.ConnectionPool(config).connect();
 
 pool.on("error", (err) => console.error("[mssql pool]", err));
+cdcPool.on("error", (err) => console.error("[mssql cdc pool]", err));
 
 // 2) Apply the outbox migration (idempotent).
 await pool.request().batch(createMigrationSql("outbox"));
@@ -110,23 +113,20 @@ await pool.request().batch(createMigrationSql("outbox"));
 // 3) Apply the CDC enablement migration (idempotent; requires db_owner ONCE).
 //    - Enables CDC on the database.
 //    - Enables CDC on dbo.outbox with capture_instance = 'dbo_outbox'.
-//    - Creates dbo.outbox_cdc_watermark.
-//    - Grants db_datareader on cdc.dbo_outbox_CT to the runtime role.
+//    - Creates eventferry.cdc_watermark and seeds the 'dbo_outbox' row
+//      at the capture instance's min LSN (the waker refuses to start without it).
 await pool.request().batch(
-  createCdcEnablementSql({
-    table: "outbox",
-    schema: "dbo",
-    runtimeRole: "outbox_app",
-  }),
+  createCdcEnablementSql({ table: "outbox", schema: "dbo" }),
 );
 
-// 4) Construct the store + waker.
+// 4) Construct the store + waker. The waker needs its OWN pool (it asserts
+//    it is not the store's pool) and reads eventferry.cdc_watermark by default.
 const store = new MssqlStore({ pool });
 const waker = new MssqlCdcWaker({
-  pool,
-  table: "outbox",
-  schema: "dbo",
-  // Optional: how often to probe cdc.fn_cdc_get_all_changes (default 250ms).
+  pool: cdcPool,
+  storePool: pool,
+  captureInstance: "dbo_outbox", // default
+  // Optional: how often to probe cdc.fn_cdc_get_all_changes (default 1000ms).
   // The CDC capture job itself runs every ~5s by default; you can tune the
   // capture cadence to 1s via sys.sp_cdc_change_job for tighter latency.
   pollIntervalMs: 250,
@@ -160,11 +160,14 @@ waker fires the relay.
 
 ## Watermark table
 
-`createCdcEnablementSql` creates `dbo.outbox_cdc_watermark` (one row, one
-column: `last_processed_lsn BINARY(10)`). The waker reads this on startup,
-calls `cdc.fn_cdc_get_all_changes_dbo_outbox(@from_lsn, @to_lsn, 'all')` for
-the half-open window `(last_processed_lsn, sys.fn_cdc_get_max_lsn()]`, and
-on success **writes the new high-water LSN back** in the same connection.
+`createCdcEnablementSql` creates `eventferry.cdc_watermark` (one row per
+capture instance: `capture_instance`, `last_lsn BINARY(10)`, `updated_at`)
+and seeds the row at `sys.fn_cdc_get_min_lsn(<capture instance>)`. These are
+the `MssqlCdcWaker` defaults (`watermarkSchema` / `watermarkTable` override
+both sides). `last_lsn` is the **next** LSN to read: each cycle the waker calls
+`cdc.fn_cdc_get_all_changes_dbo_outbox(last_lsn, sys.fn_cdc_get_max_lsn(), 'all')`
+and on success stores `sys.fn_cdc_increment_lsn(<highest LSN seen>)` with a
+compare-and-set.
 
 **Why a watermark table and not in-memory state?** Relays restart, deploy,
 crash. If the waker only tracked the last LSN in memory, every restart would
@@ -181,16 +184,11 @@ watermark gives you exactly-once **wake-up** semantics across restarts.
   one to start from "now".
 - You've nuked and recreated the outbox table during a destructive migration.
 
-**What happens if you delete (or truncate) the watermark.** On the next
-waker tick, the row is missing, so `last_processed_lsn` is read as `NULL`
-and the waker treats that as "start from `sys.fn_cdc_get_max_lsn()`". This
-means **any outbox rows committed between the deletion and the next waker
-tick will not trigger a waker fire** — they sit on the outbox until the
-backstop poll (the relay still has a slow `pollIntervalMs` floor for exactly
-this reason; the waker is a latency optimization, not a correctness one).
-Once the polling claim picks them up, normal processing resumes. So the
-window of degraded latency is bounded by the backstop poll interval, not
-unbounded.
+**What happens if you delete (or truncate) the watermark.** `start()` throws
+`MssqlCdcWatermarkMissingError`; a running waker stops firing wakes. Outbox
+rows are still delivered by the relay's backstop poll (the waker is a latency
+optimization, not a correctness one). Re-run `createCdcEnablementSql` to
+re-seed the row.
 
 **Why `BINARY(10)`?** SQL Server LSNs are 10-byte values (`0x0000xxxxxx…`).
 Storing as `BINARY(10)` matches the `cdc.fn_cdc_*` parameter types exactly
@@ -216,7 +214,8 @@ polling relay or wait for `MssqlServiceBrokerWaker`.
 
 ### `CdcRetentionExceededError`
 
-Thrown when the watermark's `last_processed_lsn` is **older than**
+Raised (as `MssqlCdcRetentionOverrunError`, via `onError`) when the
+watermark's `last_lsn` is **older than**
 `sys.fn_cdc_get_min_lsn('dbo_outbox')`. CDC has a retention window (default
 72h) and the cleanup job hard-deletes rows older than that from the change
 table. If the relay was down longer than retention, the watermark points at
@@ -231,9 +230,10 @@ clean it up) or fail loudly.
 **What to do.** This error is **fail-loud by default** to surface the
 operational problem. To recover, the operator should:
 
-1. Set `last_processed_lsn = sys.fn_cdc_get_max_lsn()` in the watermark
-   table (skip the gap; polling backstop handles missed rows).
-2. Restart the relay.
+1. Nothing to reset: the waker reports the overrun once, clamps `last_lsn`
+   to `sys.fn_cdc_get_min_lsn(...)` and keeps going. The polling backstop
+   delivers any rows in the gap.
+2. Alert on the error — it means wakes were lost for the gap.
 3. Investigate why the relay was down longer than CDC retention — usually
    either retention is too short for your deployment cadence
    (`sys.sp_cdc_change_job @job_type = 'cleanup', @retention = 4320` for
@@ -303,7 +303,7 @@ automatically once `max_lsn` advances again.
   (`SELECT * FROM msdb.dbo.sysjobs WHERE name LIKE 'cdc.%_capture'`).
 - **Permissions are stricter on MI.** The runtime login should be a contained
   database user mapped to an Azure AD principal where possible; the
-  `runtimeRole` grant in `createCdcEnablementSql` works the same way as
+  `roleName` gate in `createCdcEnablementSql` works the same way as
   on-prem.
 
 ### SQL Server on Linux containers (2017+)
