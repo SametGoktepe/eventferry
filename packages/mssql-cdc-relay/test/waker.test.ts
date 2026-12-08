@@ -157,7 +157,7 @@ import {
  * Builds the recordsets array for one successful `pollOnce` batch.
  *
  * The waker's poll SQL returns TWO recordsets:
- *   [0] meta row: { owned, retention_overrun, capture_disabled,
+ *   [0] meta row: { retention_overrun, capture_disabled,
  *                   from_hex, min_hex, max_hex, effective_from }
  *   [1] zero or more change rows: { start_lsn: Buffer | null }
  *
@@ -165,7 +165,6 @@ import {
  * retention overrun, watermark equals max.
  */
 function pollResult(opts: {
-  owned?: number;
   retentionOverrun?: number;
   captureDisabled?: number;
   fromHex?: string | null;
@@ -178,7 +177,6 @@ function pollResult(opts: {
     recordsets: [
       [
         {
-          owned: opts.owned ?? 1,
           retention_overrun: opts.retentionOverrun ?? 0,
           capture_disabled: opts.captureDisabled ?? 0,
           from_hex: opts.fromHex ?? "0x0000000000000000000A",
@@ -731,6 +729,26 @@ describe("MssqlCdcWaker poll loop — error surface", () => {
   });
 });
 
+describe("MssqlCdcWaker poll batch", () => {
+  it("takes no session-owned applock (a THROW or cancel would leak it on the pooled connection)", async () => {
+    vi.useFakeTimers();
+    try {
+      const pool = new FakePool();
+      pool.programResponses([ENGINE_OK, RW_DB, WATERMARK_EXISTS, pollResult({ rows: [] })]);
+      const { waker, onWake } = makeWaker(pool, { pollIntervalMs: 10_000 });
+      await waker.start(onWake);
+      await vi.advanceTimersByTimeAsync(0);
+      await flushMicrotasks();
+      const batches = pool.requests.flatMap((r) => r.calls).filter((c) => c.kind === "batch");
+      expect(batches.length).toBeGreaterThan(0);
+      for (const b of batches) expect(b.sql).not.toMatch(/sp_getapplock|sp_releaseapplock/);
+      await waker.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 // --------------------------------------------------------------------------
 // stop(): clean shutdown
 // --------------------------------------------------------------------------
@@ -767,6 +785,15 @@ describe("MssqlCdcWaker.stop", () => {
     // After stop(), calling stop() again is idempotent (no throw, no close).
     await waker.stop();
     expect(pool.closeCount).toBe(0);
+  });
+
+  it("stop() leaves no pending timer behind (the shutdown budget timer is cleared)", async () => {
+    const pool = new FakePool();
+    pool.programResponses([ENGINE_OK, RW_DB, WATERMARK_EXISTS]);
+    const { waker, onWake } = makeWaker(pool, { pollIntervalMs: 10_000 });
+    await waker.start(onWake);
+    await waker.stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("stop() drains promptly when no cycle is in flight (no shutdownTimeoutMs wait)", async () => {

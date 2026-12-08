@@ -22,19 +22,35 @@ import type {
  *   });
  */
 
+/** Token returned by every `aws-msk-iam-sasl-signer-js` generator. */
+export interface MskIamSignerResult {
+  token: string;
+  expiryTime: number;
+}
+
 /**
- * Minimal structural shape of the official AWS signer. The real module's
- * `generateAuthToken` matches this — we keep the interface here so the
- * helper compiles without `aws-msk-iam-sasl-signer-js` installed (it's
- * an optional peer).
+ * Minimal structural shape of the official AWS signer, kept here so the
+ * helper compiles without `aws-msk-iam-sasl-signer-js` installed (it's an
+ * optional peer). Each credential source is its own function in the signer:
+ * `generateAuthToken` only ever uses the default credential chain.
  */
 export interface MskIamSigner {
+  /** Default AWS credential chain. */
   generateAuthToken(opts: {
     region: string;
-    // The signer accepts other fields (awsProfile, awsRoleArn, awsRoleSessionName);
-    // we forward whatever the caller supplied via `signerOptions`.
-    [k: string]: unknown;
-  }): Promise<{ token: string; expiryTime: number }>;
+    awsRoleSessionName?: string;
+  }): Promise<MskIamSignerResult>;
+  /** Named profile from the shared AWS config / credentials files. */
+  generateAuthTokenFromProfile?(opts: {
+    region: string;
+    awsProfileName: string;
+  }): Promise<MskIamSignerResult>;
+  /** Assume an IAM role through STS, then sign. */
+  generateAuthTokenFromRole?(opts: {
+    region: string;
+    awsRoleArn: string;
+    awsRoleSessionName?: string;
+  }): Promise<MskIamSignerResult>;
 }
 
 /** Options forwarded to `aws-msk-iam-sasl-signer-js`'s `generateAuthToken`. */
@@ -54,8 +70,8 @@ export interface MskIamSaslOptions {
   /** Session name to use with `awsRoleArn`. Default `"MSKSASLDefaultSession"`. */
   awsRoleSessionName?: string;
   /**
-   * Optional signer endpoint override. Useful for VPC endpoints / FIPS
-   * regions. Forwarded as-is to the signer.
+   * @deprecated Ignored: `aws-msk-iam-sasl-signer-js` has no such option.
+   * With `awsRoleArn`, STS is called in `region`.
    */
   awsStsRegion?: string;
   /**
@@ -92,6 +108,11 @@ export function createMskIamSasl(
   if (!opts.region) {
     throw new Error("createMskIamSasl: `region` is required");
   }
+  if (opts.awsProfile !== undefined && opts.awsRoleArn !== undefined) {
+    throw new Error(
+      "createMskIamSasl: `awsProfile` and `awsRoleArn` are mutually exclusive",
+    );
+  }
   const refreshAheadMs = opts.refreshAheadMs ?? 60_000;
   const principal = opts.principal ?? "eventferry";
 
@@ -101,15 +122,7 @@ export function createMskIamSasl(
 
   async function refresh(): Promise<OauthBearerToken> {
     if (!signer) signer = await importDefaultSigner();
-    const { region, awsProfile, awsRoleArn, awsRoleSessionName, awsStsRegion } =
-      opts;
-    const result = await signer.generateAuthToken({
-      region,
-      ...(awsProfile !== undefined ? { awsProfile } : {}),
-      ...(awsRoleArn !== undefined ? { awsRoleArn } : {}),
-      ...(awsRoleSessionName !== undefined ? { awsRoleSessionName } : {}),
-      ...(awsStsRegion !== undefined ? { awsStsRegion } : {}),
-    });
+    const result = await sign(signer, opts);
     // Some signers return expiry in seconds, some in ms. The official
     // aws-msk-iam-sasl-signer-js returns ms. Be defensive: anything below
     // year-2001 (in ms) is treated as seconds and rescaled.
@@ -141,18 +154,47 @@ export function createMskIamSasl(
   };
 }
 
+/**
+ * Pick the signer function for the configured credential source. Never fall
+ * back to the default chain when a profile or role was asked for: that would
+ * connect as the wrong IAM identity without any error.
+ */
+function sign(
+  signer: MskIamSigner,
+  opts: MskIamSaslOptions,
+): Promise<MskIamSignerResult> {
+  const { region, awsProfile, awsRoleArn, awsRoleSessionName } = opts;
+  const session = awsRoleSessionName !== undefined ? { awsRoleSessionName } : {};
+  if (awsProfile !== undefined) {
+    if (!signer.generateAuthTokenFromProfile) {
+      throw new Error(
+        "createMskIamSasl: `awsProfile` needs a signer with generateAuthTokenFromProfile",
+      );
+    }
+    return signer.generateAuthTokenFromProfile({ region, awsProfileName: awsProfile });
+  }
+  if (awsRoleArn !== undefined) {
+    if (!signer.generateAuthTokenFromRole) {
+      throw new Error(
+        "createMskIamSasl: `awsRoleArn` needs a signer with generateAuthTokenFromRole",
+      );
+    }
+    return signer.generateAuthTokenFromRole({ region, awsRoleArn, ...session });
+  }
+  return signer.generateAuthToken({ region, ...session });
+}
+
 function tokenFor(
   cached: { token: string; expiryMs: number },
   principal: string,
 ): OauthBearerToken {
   // Confluent driver requires {value, principal, lifetime}. kafkajs ignores
   // everything but `value` — supplying the extras is a no-op there.
-  // Lifetime is in MILLISECONDS per the eventferry contract.
-  const lifetime = Math.max(cached.expiryMs - Date.now(), 0);
+  // librdkafka reads lifetime as the absolute expiry in epoch milliseconds.
   return {
     value: cached.token,
     principal,
-    lifetime,
+    lifetime: cached.expiryMs,
   };
 }
 
@@ -160,15 +202,18 @@ async function importDefaultSigner(): Promise<MskIamSigner> {
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const mod: any = await import("aws-msk-iam-sasl-signer-js");
-    // The package exports either `generateAuthToken` directly OR a default
-    // object containing it. Normalize both shapes into an MskIamSigner.
-    if (typeof mod?.generateAuthToken === "function") {
-      return { generateAuthToken: mod.generateAuthToken };
+    // The package exports the generators directly OR on a default object
+    // (CJS interop). Normalize both shapes into an MskIamSigner.
+    const ns =
+      typeof mod?.generateAuthToken === "function" ? mod : mod?.default;
+    if (typeof ns?.generateAuthToken !== "function") {
+      throw new Error("module shape mismatch — no generateAuthToken export found");
     }
-    if (typeof mod?.default?.generateAuthToken === "function") {
-      return { generateAuthToken: mod.default.generateAuthToken };
-    }
-    throw new Error("module shape mismatch — no generateAuthToken export found");
+    return {
+      generateAuthToken: ns.generateAuthToken,
+      generateAuthTokenFromProfile: ns.generateAuthTokenFromProfile,
+      generateAuthTokenFromRole: ns.generateAuthTokenFromRole,
+    };
   } catch (err) {
     throw new Error(
       'createMskIamSasl requires the "aws-msk-iam-sasl-signer-js" package. ' +

@@ -48,6 +48,7 @@ export class PostgresNotifyWaker implements Waker {
   private conn: NotificationConnection | null = null;
   private onWake: (() => void) | null = null;
   private stopped = false;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(opts: PostgresNotifyWakerOptions) {
     this.connectFactory = opts.connect;
@@ -64,6 +65,8 @@ export class PostgresNotifyWaker implements Waker {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     const conn = this.conn;
     this.conn = null;
     if (!conn) return;
@@ -79,30 +82,41 @@ export class PostgresNotifyWaker implements Waker {
     }
   }
 
-  private async connectAndListen(): Promise<void> {
+  private async connectAndListen(reconnect = false): Promise<void> {
     if (this.stopped) return;
     const conn = this.connectFactory();
     this.conn = conn;
+    // A drop emits `error` and then `end`: only the first counts.
+    const lost = (err: Error) => {
+      if (this.conn !== conn) return;
+      this.conn = null;
+      conn.end().catch(() => undefined); // release the dead connection
+      this.scheduleReconnect(err);
+    };
     conn.on("notification", () => this.onWake?.());
-    conn.on("error", (err) => this.scheduleReconnect(err));
-    conn.on("end", () => this.scheduleReconnect(new Error("connection ended")));
+    conn.on("error", lost);
+    conn.on("end", () => lost(new Error("connection ended")));
     await conn.connect();
     await conn.query(`LISTEN ${this.channel}`);
+    // NOTIFYs sent while we were not listening are gone: let the relay claim now.
+    if (reconnect) this.onWake?.();
   }
 
   private scheduleReconnect(err: Error): void {
-    if (this.stopped) return;
+    if (this.stopped || this.reconnectTimer) return;
     this.conn = null;
     this.log.warn("notify waker connection lost; reconnecting", {
       error: err.message,
     });
-    setTimeout(() => {
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
       if (this.stopped) return;
-      this.connectAndListen().catch((e) => {
+      this.connectAndListen(true).catch((e) => {
         const error = e instanceof Error ? e : new Error(String(e));
         this.log.error("notify waker reconnect failed", {
           error: error.message,
         });
+        this.conn?.end().catch(() => undefined); // connected but LISTEN failed: release it
         this.scheduleReconnect(error);
       });
     }, this.reconnectDelayMs);

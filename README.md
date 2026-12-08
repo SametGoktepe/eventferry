@@ -325,6 +325,19 @@ await new PostgresStreamingRelay({
 > **Note**
 > Streaming is **best-effort** per-aggregate ordering (a retried failure can land after
 > later same-aggregate rows). Use the polling relay if you need the strict guarantee.
+>
+> The replication slot only sees commits made after it exists. When switching a live
+> outbox from polling to streaming, start the streaming relay first (it creates the slot),
+> then drain the rows that were already `pending` with one more polling pass
+> (`new Relay({ store: new PostgresStore({ pool }), publisher }).tick()` until it returns 0;
+> rows inserted during the drain can be published twice).
+> On an error or a failed batch the relay reopens the stream from the slot's last
+> acknowledged position, so nothing after the failure is skipped (re-published rows are
+> duplicates, as with any at-least-once relay).
+>
+> Per-aggregate order follows `id` order. Two transactions on the same aggregate that
+> commit out of id order can be published out of commit order; serialise writes per
+> aggregate if that matters.
 
 ### Schema Registry (Avro / Protobuf / JSON Schema)
 
@@ -398,7 +411,7 @@ await consumer.run({
 
 ### Consuming the DLQ
 
-When a record exhausts `retry.maxAttempts` (or hits a `fatal` / `poison` error), the relay calls `publishToDlq` and the message lands on `${topic}.dlq` (or your configured DLQ topic). The relay classifies every failure into a typed **`errorKind`** — one of `retriable`, `fatal`, `poison`, `backpressure`, `quota`, or `fenced` — which drives retry vs. DLQ vs. circuit-break decisions and lands on the DLQ headers. The DLQ message carries enriched headers:
+When a record exhausts `retry.maxAttempts` (or hits a `fatal` / `poison` / `fenced` error, or its payload fails to serialize), the relay calls `publishToDlq` and the message lands on `${topic}.dlq` (or your configured DLQ topic). The relay classifies every failure into a typed **`errorKind`** — one of `retriable`, `fatal`, `poison`, `backpressure`, `quota`, or `fenced` — which drives retry vs. DLQ vs. circuit-break decisions and lands on the DLQ headers. If the DLQ publish itself fails, the record stays `failed` and is retried after `retry.maxMs` rather than being marked `dead`. The DLQ message carries enriched headers:
 
 - `dlq-reason` — `error.message`
 - `dlq-error-class` — `KafkaJSProtocolError`, `RecordTooLargeException`, …

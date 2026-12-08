@@ -41,7 +41,7 @@ const CODE_TO_KIND: ReadonlyMap<number, PublishErrorKind> = new Map([
   [-184, "backpressure"], // ERR__QUEUE_FULL — our outbound buffer is full
   [-185, "retriable"], // ERR__TIMED_OUT
   [-187, "retriable"], // ERR__ALL_BROKERS_DOWN
-  [-188, "poison"], // ERR__UNKNOWN_TOPIC — topic doesn't exist on broker
+  [-188, "retriable"], // ERR__UNKNOWN_TOPIC — may still be being created
   [-190, "poison"], // ERR__UNKNOWN_PARTITION
   [-192, "retriable"], // ERR__MSG_TIMED_OUT
   [-195, "retriable"], // ERR__TRANSPORT
@@ -79,7 +79,7 @@ const NAME_TO_KIND: ReadonlyMap<string, PublishErrorKind> = new Map([
   ["ERR__FATAL", "fatal"],
   ["ERR__AUTHENTICATION", "fatal"],
   ["ERR__SSL", "fatal"],
-  ["ERR__UNKNOWN_TOPIC", "poison"],
+  ["ERR__UNKNOWN_TOPIC", "retriable"],
   ["ERR__UNKNOWN_PARTITION", "poison"],
   ["ERR__BAD_COMPRESSION", "poison"],
   ["ERR_TOPIC_AUTHORIZATION_FAILED", "fatal"],

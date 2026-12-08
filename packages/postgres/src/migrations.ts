@@ -70,7 +70,7 @@ export function createNotifyTriggerSql(
   return `
 CREATE OR REPLACE FUNCTION ${t}_notify() RETURNS trigger AS $$
 BEGIN
-  PERFORM pg_notify('${ch}', '');
+  PERFORM pg_notify('${ch.toLowerCase()}', '');
   RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
@@ -99,7 +99,7 @@ export function createPublicationSql(
   return `
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = '${p}') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = '${p.toLowerCase()}') THEN
     CREATE PUBLICATION ${p} FOR TABLE ${t} WITH (publish = 'insert');
   END IF;
 END

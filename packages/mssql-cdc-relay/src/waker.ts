@@ -12,10 +12,10 @@
  *   - WATERMARK CONCURRENCY (critical): UPDATE now conditional —
  *     `WHERE capture_instance=@ci AND last_lsn=@priorLsn`. If two relay
  *     processes share a capture_instance, the loser detects via
- *     `@@ROWCOUNT=0` and re-polls without firing a phantom wake.
- *     `sp_getapplock` (session-scoped, keyed on capture_instance) wraps
- *     pollOnce for additional safety against the (read, decide, write)
- *     race.
+ *     `@@ROWCOUNT=0` and re-polls without firing a phantom wake. There is
+ *     deliberately no `sp_getapplock`: a session-owned lock leaked by a
+ *     THROW or cancel would stay on the pooled connection and silently
+ *     starve every other waker.
  *   - SINGLE-ROUND-TRIP POLL (high): bounds-read + change-fetch run in
  *     ONE `Request.batch()` wrapped in `BEGIN TRY / BEGIN CATCH` —
  *     eliminates the TOCTOU window where the capture cleanup job
@@ -296,8 +296,13 @@ export class MssqlCdcWaker implements Waker {
     if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
     try { this.inflightRequest?.cancel(); } catch { /* best effort */ }
     const latch = this.cycleLatch?.promise ?? Promise.resolve();
-    const sleeper = new Promise<void>((r) => setTimeout(r, this.shutdownTimeoutMs));
-    await Promise.race([latch, sleeper]);
+    let budget: NodeJS.Timeout | undefined;
+    const sleeper = new Promise<void>((r) => { budget = setTimeout(r, this.shutdownTimeoutMs); });
+    try {
+      await Promise.race([latch, sleeper]);
+    } finally {
+      clearTimeout(budget);
+    }
     if (this.cycleInflight) {
       this.log.warn("MssqlCdcWaker.stop: cycle did not drain within shutdownTimeoutMs");
     }
@@ -426,9 +431,10 @@ SELECT CASE WHEN EXISTS (
   }
 
   /**
-   * One CDC poll. SINGLE round trip wraps bounds-read + change-fetch +
-   * watermark advance in a TRY/CATCH; per-cycle work is gated by
-   * `sp_getapplock` keyed on capture_instance. Returns stats.
+   * One CDC poll. SINGLE round trip wraps bounds-read + change-fetch in a
+   * TRY/CATCH. No applock: a session-owned lock leaked on the pooled
+   * connection by a THROW or cancel would silence every other waker, and
+   * the compare-and-set watermark update already settles races. Returns stats.
    */
   private async pollOnce(): Promise<{
     rowsObserved: number;
@@ -441,27 +447,12 @@ SELECT CASE WHEN EXISTS (
 
     const fnName = `cdc.fn_cdc_get_all_changes_${this.captureInstance}`;
 
-    // Single batch: applock, bounds, retention check, fetch, advance.
+    // Single batch: bounds, retention check, fetch.
     // Server-side catch of msg 208 / 313 / 22838 signals capture
     // disabled / retention overrun without surfacing as a generic
     // driver exception.
     const result = await request.batch(`
 SET NOCOUNT ON;
-DECLARE @lockResult int;
-EXEC @lockResult = sp_getapplock
-    @Resource = N'eventferry:cdc:${this.captureInstance}',
-    @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;
-IF @lockResult < 0
-BEGIN
-    SELECT
-        CAST(0 AS int)  AS owned,
-        CAST(0 AS int)  AS retention_overrun,
-        CAST(0 AS int)  AS capture_disabled,
-        CAST(NULL AS binary(10))  AS from_lsn,
-        CAST(NULL AS binary(10))  AS min_lsn,
-        CAST(NULL AS binary(10))  AS max_lsn;
-    RETURN;
-END;
 DECLARE @from binary(10) = (SELECT last_lsn FROM ${this.watermarkSchemaBracketed}.${this.watermarkTableBracketed}
                               WHERE capture_instance = @ci);
 DECLARE @min  binary(10) = sys.fn_cdc_get_min_lsn(@ci);
@@ -486,7 +477,6 @@ BEGIN
 END;
 
 SELECT
-    CAST(1 AS int)              AS owned,
     @retention_overrun          AS retention_overrun,
     @capture_disabled           AS capture_disabled,
     CONVERT(VARCHAR(22), @from, 1)  AS from_hex,
@@ -520,11 +510,9 @@ ELSE
 BEGIN
     SELECT CAST(NULL AS binary(10)) AS start_lsn WHERE 1=0;
 END
-EXEC sp_releaseapplock @Resource = N'eventferry:cdc:${this.captureInstance}', @LockOwner = 'Session';
 `);
 
     const meta = (result.recordsets as Array<Array<{
-      owned: number;
       retention_overrun: number;
       capture_disabled: number;
       from_hex: string | null;
@@ -533,10 +521,7 @@ EXEC sp_releaseapplock @Resource = N'eventferry:cdc:${this.captureInstance}', @L
       effective_from: Buffer | null;
     }>>)[0]?.[0];
 
-    if (!meta || meta.owned === 0) {
-      // Another process holds the applock — silent no-op, no wake, no error.
-      return { rowsObserved: 0, watermarkAdvancedHex: null };
-    }
+    if (!meta) return { rowsObserved: 0, watermarkAdvancedHex: null };
 
     if (meta.capture_disabled === 1) {
       if (!this.inIdleMode) {

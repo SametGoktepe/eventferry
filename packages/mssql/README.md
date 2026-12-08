@@ -321,11 +321,18 @@ await pool.request().batch(
 
 `createServiceBrokerSetupSql` is **idempotent** — every object is guarded
 with an `IF NOT EXISTS` / `OBJECT_ID` check, so re-running the script on a
-deployed database is a no-op. The objects it creates:
+deployed database is a no-op.
 
-1. **Message type** `//eventferry/outbox/wake` — empty body, used only as a
+If Service Broker is off, the script enables it with
+`ALTER DATABASE … SET ENABLE_BROKER WITH NO_WAIT`. That needs exclusive
+access to the database, so on a database with other connections it fails
+fast (instead of rolling their transactions back) and the script stops
+before creating anything. Enable the broker in a maintenance window, then
+re-run the script. The objects it creates:
+
+1. **Message type** `//eventferry/outbox/Wakeup` — empty body, used only as a
    signal.
-2. **Contract** `//eventferry/outbox/wake/contract` — one-way send from
+2. **Contract** `//eventferry/outbox/WakerContract` — one-way send from
    initiator to target.
 3. **Target queue** + **target service** — what the waker `RECEIVE`s from.
 4. **Initiator queue** + **initiator service** — where outbound dialog

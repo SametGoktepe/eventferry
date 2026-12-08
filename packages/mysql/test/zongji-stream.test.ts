@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxStore, Publisher } from "@eventferry/core";
+import { rowToRecord } from "../src/row.js";
 import {
   MysqlBinlogRelay,
   type BinlogPosition,
@@ -11,10 +12,12 @@ import {
 class FakeZongJi {
   static last: FakeZongJi | null = null;
   startOpts: Record<string, unknown> | null = null;
+  ctorOpts: Record<string, unknown>;
   static autoReady = true;
   private listeners: Record<string, (evt: unknown) => void> = {};
   private onceListeners: Record<string, (evt?: unknown) => void> = {};
-  constructor() {
+  constructor(opts: Record<string, unknown>) {
+    this.ctorOpts = opts;
     FakeZongJi.last = this;
   }
   on(name: string, fn: (evt: unknown) => void) {
@@ -104,6 +107,25 @@ describe("zongji binlog stream", () => {
     });
     expect(zongji.startOpts).toMatchObject({ filename: "bin.000007", position: 1234 });
     expect(zongji.startOpts).not.toHaveProperty("startAtEnd");
+  });
+
+  it("decodes JSON columns once, so a JSON-string payload survives", async () => {
+    const inserts: unknown[] = [];
+    await streamFor(BASE).start({
+      onInsert: (i) => inserts.push(rowToRecord(i.row).payload),
+      onCommit: async () => {},
+      onError: () => {},
+    });
+    // zongji hands JSON columns over as JSON text.
+    FakeZongJi.last!.emit("writerows", {
+      rows: [{ id: 1, payload: JSON.stringify("abc"), headers: "{}" }],
+    });
+    expect(inserts).toEqual(["abc"]);
+  });
+
+  it("asks zongji for JSON text (0.7+ returns parsed values without jsonStrings)", async () => {
+    const { zongji } = await start(BASE);
+    expect(zongji.ctorOpts).toMatchObject({ jsonStrings: true });
   });
 
   it("follows the binlog file named by a ROTATE event", async () => {

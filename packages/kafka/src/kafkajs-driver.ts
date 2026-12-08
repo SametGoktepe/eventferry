@@ -113,6 +113,7 @@ const UNSUPPORTED_BY_KAFKAJS = [
 export class KafkaJsDriver implements KafkaDriver {
   readonly transactional: boolean;
   private producer: KjsProducer | null = null;
+  private connecting: Promise<void> | null = null;
   private readonly opts: KafkaJsDriverOptions;
 
   constructor(opts: KafkaJsDriverOptions) {
@@ -127,8 +128,23 @@ export class KafkaJsDriver implements KafkaDriver {
   }
 
   async connect(): Promise<void> {
-    this.producer = await this.createProducer();
-    await this.producer.connect();
+    if (this.producer) return; // a second producer would share (and fence) the txn id
+    // Overlapping calls share one attempt for the same reason.
+    this.connecting ??= this.openProducer().finally(() => {
+      this.connecting = null;
+    });
+    await this.connecting;
+  }
+
+  private async openProducer(): Promise<void> {
+    const producer = await this.createProducer();
+    try {
+      await producer.connect();
+    } catch (err) {
+      await producer.disconnect().catch(() => undefined); // release half-open sockets
+      throw err;
+    }
+    this.producer = producer; // only once connected, so "not connected" stays truthful
   }
 
   /**
@@ -199,8 +215,9 @@ export class KafkaJsDriver implements KafkaDriver {
   }
 
   async disconnect(): Promise<void> {
-    await this.producer?.disconnect();
-    this.producer = null;
+    const producer = this.producer;
+    this.producer = null; // even if disconnect throws, the next connect() starts fresh
+    await producer?.disconnect();
   }
 
   /**
@@ -221,12 +238,18 @@ export class KafkaJsDriver implements KafkaDriver {
 
   async sendBatch(messages: PublishableMessage[]): Promise<PublishResult[]> {
     if (!this.producer) throw new Error("KafkaJsDriver not connected");
-    const topicMessages = groupByTopic(messages, this.opts.compression);
+    const topicMessages = groupByTopic(messages);
+    const compression = KAFKAJS_CODEC[this.opts.compression ?? "none"];
+    const batch = {
+      topicMessages,
+      acks: this.opts.acks ?? -1,
+      ...(compression ? { compression } : {}),
+    };
 
     if (this.transactional) {
       const txn = await this.producer.transaction();
       try {
-        await txn.sendBatch({ topicMessages, acks: this.opts.acks ?? -1 });
+        await txn.sendBatch(batch);
         await txn.commit();
         return messages.map((m) => ({ recordId: m.recordId, ok: true }));
       } catch (err) {
@@ -245,7 +268,7 @@ export class KafkaJsDriver implements KafkaDriver {
     }
 
     try {
-      await this.producer.sendBatch({ topicMessages, acks: this.opts.acks ?? -1 });
+      await this.producer.sendBatch(batch);
       return messages.map((m) => ({ recordId: m.recordId, ok: true }));
     } catch (err) {
       return failedResults(messages, err);
@@ -267,7 +290,17 @@ function failedResults(
   }));
 }
 
-function groupByTopic(messages: PublishableMessage[], compression?: string) {
+// kafkajs reads compression only as a top-level numeric codec on sendBatch
+// (kafkajs CompressionTypes). snappy/lz4/zstd need a registered codec package.
+const KAFKAJS_CODEC: Record<string, number | undefined> = {
+  none: undefined,
+  gzip: 1,
+  snappy: 2,
+  lz4: 3,
+  zstd: 4,
+};
+
+function groupByTopic(messages: PublishableMessage[]) {
   const byTopic = new Map<string, unknown[]>();
   for (const m of messages) {
     const arr = byTopic.get(m.topic) ?? [];
@@ -286,7 +319,6 @@ function groupByTopic(messages: PublishableMessage[], compression?: string) {
   return [...byTopic.entries()].map(([topic, msgs]) => ({
     topic,
     messages: msgs,
-    ...(compression && compression !== "none" ? { compression } : {}),
   }));
 }
 

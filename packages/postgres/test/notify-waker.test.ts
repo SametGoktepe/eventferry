@@ -65,6 +65,27 @@ describe("PostgresNotifyWaker", () => {
     await waker.stop();
   });
 
+  it("closes a reconnected connection whose LISTEN failed before retrying", async () => {
+    const conns: FakeConn[] = [];
+    const connect = () => {
+      const c = new FakeConn();
+      if (conns.length === 1) {
+        c.query = async () => {
+          throw new Error("permission denied");
+        };
+      }
+      conns.push(c);
+      return c;
+    };
+    const waker = new PostgresNotifyWaker({ connect, channel: "outbox", reconnectDelayMs: 1 });
+    await waker.start(() => {});
+    conns[0]!.emit("error", new Error("connection reset"));
+    await flush();
+    expect(conns.length).toBeGreaterThanOrEqual(3); // the failed LISTEN was retried
+    expect(conns[1]!.ended).toBe(true); // ...and its connection was not leaked
+    await waker.stop();
+  });
+
   it("reconnects on a dropped connection and keeps waking", async () => {
     const { connect, conns } = factory();
     const waker = new PostgresNotifyWaker({
@@ -85,9 +106,11 @@ describe("PostgresNotifyWaker", () => {
     expect(conns[1]?.connected).toBe(true);
     expect(conns[1]?.queries.some((q) => q.includes("LISTEN outbox"))).toBe(true);
 
-    // The fresh connection's notifications still reach onWake.
+    // The fresh connection's notifications still reach onWake (on top of the
+    // wake the reconnect itself fires).
+    const afterReconnect = woken;
     conns[1]?.emit("notification", {});
-    expect(woken).toBe(1);
+    expect(woken).toBe(afterReconnect + 1);
 
     await waker.stop();
   });
@@ -108,6 +131,46 @@ describe("PostgresNotifyWaker", () => {
     // A drop after stop must NOT trigger a reconnect.
     conns[0]?.emit("end");
     await flush();
+    expect(conns).toHaveLength(1);
+  });
+
+  it("reconnects once when a drop emits both error and end", async () => {
+    const { connect, conns } = factory();
+    const waker = new PostgresNotifyWaker({ connect, reconnectDelayMs: 1 });
+    await waker.start(() => {});
+
+    conns[0]?.emit("error", new Error("connection reset"));
+    conns[0]?.emit("end");
+    await flush();
+
+    expect(conns).toHaveLength(2);
+    await waker.stop();
+    expect(conns[1]?.ended).toBe(true);
+  });
+
+  it("wakes the relay after reconnecting, so a commit during the gap is not delayed", async () => {
+    const { connect, conns } = factory();
+    const waker = new PostgresNotifyWaker({ connect, reconnectDelayMs: 1 });
+    let woken = 0;
+    await waker.start(() => {
+      woken++;
+    });
+    const before = woken;
+
+    conns[0]?.emit("end");
+    await flush();
+
+    expect(woken).toBe(before + 1);
+    await waker.stop();
+  });
+
+  it("stop() cancels a pending reconnect", async () => {
+    const { connect, conns } = factory();
+    const waker = new PostgresNotifyWaker({ connect, reconnectDelayMs: 20 });
+    await waker.start(() => {});
+    conns[0]?.emit("end");
+    await waker.stop();
+    await flush(40);
     expect(conns).toHaveLength(1);
   });
 
@@ -133,6 +196,10 @@ describe("createNotifyTriggerSql", () => {
     const sql = createNotifyTriggerSql("orders_outbox", "orders_chan");
     expect(sql).toContain("ON orders_outbox");
     expect(sql).toContain("pg_notify('orders_chan', '')");
+  });
+
+  it("notifies the case-folded channel that an unquoted LISTEN subscribes to", () => {
+    expect(createNotifyTriggerSql("outbox", "Outbox")).toContain("pg_notify('outbox', '')");
   });
 
   it("rejects unsafe identifiers", () => {

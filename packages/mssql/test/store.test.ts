@@ -515,6 +515,40 @@ describe("MssqlStore.enqueue", () => {
   });
 });
 
+describe("MssqlStore.enqueue length limits", () => {
+  const base = { topic: "t", aggregateType: "a", aggregateId: "1", payload: {} };
+
+  it.each([
+    ["messageId", 64],
+    ["aggregateType", 128],
+    ["aggregateId", 128],
+    ["topic", 256],
+    ["key", 256],
+    ["traceId", 64],
+  ])("rejects an over-long %s instead of silently truncating it", async (field, max) => {
+    const pool = new FakePool();
+    const store = new MssqlStore({ pool: pool as unknown as never });
+    const tx = begunTx();
+    await expect(
+      store.enqueue(tx as unknown as never, { ...base, [field]: "x".repeat(max + 1) }),
+    ).rejects.toThrow(new RegExp(`${field}.*${max}`));
+    expect(tx.lastRequest).toBeNull(); // nothing reached the database
+  });
+
+  it("accepts values at the exact column width", async () => {
+    const pool = new FakePool();
+    const store = new MssqlStore({ pool: pool as unknown as never });
+    const tx = begunTx();
+    const installed = installResponseOnNextRequest(tx, {
+      recordsets: [[{ message_id: "m" }]],
+    });
+    await expect(
+      store.enqueue(tx as unknown as never, { ...base, aggregateId: "x".repeat(128) }),
+    ).resolves.toBe("m");
+    installed.restore();
+  });
+});
+
 describe("MssqlStore.claimBatch", () => {
   it("binds @batchSize (Int) and @claimTimeoutMs (Int) and includes the lock hints", async () => {
     const pool = new FakePool();
@@ -716,6 +750,13 @@ describe("MssqlStore.markFailed", () => {
     await store.markFailed("42", new Date(), "failed");
     expect(pool.requests[0]?.lastSql).toMatch(/attempts\s*=\s*attempts \+ 1/);
   });
+
+  it("only touches live rows, so a late failure cannot resurrect a done/dead row", async () => {
+    const pool = new FakePool();
+    const store = new MssqlStore({ pool: pool as unknown as never });
+    await store.markFailed("42", new Date(), "failed");
+    expect(pool.requests[0]?.lastSql).toMatch(/WHERE\s+id = @id\s+AND\s+status IN \(0, 1\)/);
+  });
 });
 
 describe("MssqlStore.requeue", () => {
@@ -733,6 +774,13 @@ describe("MssqlStore.requeue", () => {
     expect(sqlText).not.toMatch(/attempts/);
     expect(req.inputs.get("id")?.value).toBe("42");
     expect(req.inputs.get("retryAt")?.value).toBe(retryAt);
+  });
+
+  it("only touches live rows (pending/processing)", async () => {
+    const pool = new FakePool();
+    const store = new MssqlStore({ pool: pool as unknown as never });
+    await store.requeue("42", new Date());
+    expect(pool.requests[0]?.lastSql).toMatch(/WHERE\s+id = @id\s+AND\s+status IN \(0, 1\)/);
   });
 });
 

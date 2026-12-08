@@ -153,11 +153,16 @@ process.on("SIGTERM", () => relay.stop());
 
 **Position persistence (at-least-once across restarts):**
 
-MySQL has no server-side ack like Postgres logical replication, so binlog
-position tracking lives outside the server. Hook `onCommit` to persist the
-position to your own KV store, then pass it back via `startPosition` on the
-next start — without it the relay starts at the **end** of the binlog (tail
-mode) and won't replay rows written before it connected.
+MySQL has no server-side ack like Postgres logical replication, and the relay
+does not persist its binlog position yet. Without `startPosition` it starts at
+the **end** of the binlog (tail mode) and won't replay rows written before it
+connected; those rows stay `pending`. After a restart (or when switching from
+polling), drain them with one polling pass:
+`new Relay({ store: new MysqlStore({ pool }), publisher }).tick()` until it
+returns 0 (rows inserted during the drain can be published twice).
+
+A batch that fails outright (for example the broker is down) is demoted to
+`failed`, so the internal retry loop republishes it with the usual backoff and DLQ.
 
 ## Running on an older engine
 

@@ -166,6 +166,7 @@ Driver support matrix:
 | `batchSize` | ⚠️ warn + ignore | ✅ |
 | `deliveryTimeoutMs` | ⚠️ warn + ignore | ✅ |
 | `maxRequestSize` | ⚠️ warn + ignore | ✅ |
+| `compression` | ✅ gzip built in; snappy / lz4 / zstd need a codec registered via `CompressionCodecs` | ✅ |
 
 `kafkajs` has no equivalent producer-level config for the last four — its batching is sticky-partitioner + hardcoded internals. The typed API accepts them for portability; on the kafkajs driver they log a one-time warning and are otherwise ignored. Use the confluent driver when you need fine-grained tuning.
 
@@ -384,7 +385,7 @@ What happens on a fenced batch:
 
 Concurrent fenced publishes share a single in-flight reconnect — the producer is not torn down twice while a recovery is in progress.
 
-**Default is `false`** to preserve the previous "fenced → propagate to relay" behavior. The relay will retry fenced records under the configured backoff and DLQ them when `attempts > retry.maxAttempts`.
+**Default is `false`**: the fenced result propagates to the relay, which treats it as terminal like `fatal` (DLQ + `dead`, no retry budget burned). If the DLQ publish fails too (it shares the fenced producer), the record stays `failed` and is retried later instead of being marked `dead`.
 
 ### `transactional.id` strategy for multi-instance EOS
 

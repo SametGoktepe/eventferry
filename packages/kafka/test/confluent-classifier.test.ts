@@ -6,7 +6,8 @@ describe("classifyConfluentError — librdkafka internal codes (negative)", () =
     { code: -184, want: "backpressure", label: "ERR__QUEUE_FULL" },
     { code: -185, want: "retriable", label: "ERR__TIMED_OUT" },
     { code: -187, want: "retriable", label: "ERR__ALL_BROKERS_DOWN" },
-    { code: -188, want: "poison", label: "ERR__UNKNOWN_TOPIC" },
+    // Can be transient while a topic is still being created.
+    { code: -188, want: "retriable", label: "ERR__UNKNOWN_TOPIC" },
     { code: -190, want: "poison", label: "ERR__UNKNOWN_PARTITION" },
     { code: -192, want: "retriable", label: "ERR__MSG_TIMED_OUT" },
     { code: -195, want: "retriable", label: "ERR__TRANSPORT" },

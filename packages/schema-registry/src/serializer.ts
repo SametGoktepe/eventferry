@@ -74,10 +74,15 @@ export interface SchemaRegistrySerializerOptions {
    * yourself in that case).
    */
   auth?: SchemaRegistryAuth;
-  /** Per-topic VALUE schema to register. Topics omitted here use the subject's latest. */
+  /**
+   * VALUE schema to register, keyed by topic. Topics omitted here use the
+   * subject's latest. For topics carrying several record types
+   * (RecordNameStrategy / TopicRecordNameStrategy), key an entry by its
+   * subject instead: a subject entry wins over the topic entry.
+   */
   schemas?: Record<string, SchemaSpec>;
   /**
-   * Per-topic KEY schema. When set, `serializeKey(record)` Avro-encodes
+   * KEY schema, keyed by topic (or by subject, which wins). When set, `serializeKey(record)` Avro-encodes
    * the record key for the matching topic. Topics omitted here fall back
    * to the subject's latest (or, with `autoRegister: false`, ALWAYS the
    * subject's latest).
@@ -150,7 +155,7 @@ export class SchemaRegistrySerializer implements Serializer {
   private readonly host: string | null;
   private readonly auth: SchemaRegistryAuth | null;
   private readonly autoRegister: boolean;
-  // Keyed by `${topic}:${isKey}` to keep value- and key-subject ids distinct.
+  // Keyed by `${isKey}:${subject}`: one topic can carry several subjects.
   private readonly idCache = new Map<string, Promise<number>>();
   private registry: SchemaRegistryClient | null;
 
@@ -175,7 +180,8 @@ export class SchemaRegistrySerializer implements Serializer {
   async serialize(record: OutboxRecord): Promise<Buffer> {
     const registry = await this.getRegistry();
     const subject = this.resolveSubject(record, false);
-    const id = await this.schemaId(registry, subject, this.schemas[record.topic], false, record.topic);
+    const spec = this.schemas[subject] ?? this.schemas[record.topic];
+    const id = await this.schemaId(registry, subject, spec, false);
     return registry.encode(id, record.payload);
   }
 
@@ -192,13 +198,8 @@ export class SchemaRegistrySerializer implements Serializer {
     if (record.key === null || record.key === undefined) return null;
     const registry = await this.getRegistry();
     const subject = this.resolveSubject(record, true);
-    const id = await this.schemaId(
-      registry,
-      subject,
-      this.keySchemas[record.topic],
-      true,
-      record.topic,
-    );
+    const spec = this.keySchemas[subject] ?? this.keySchemas[record.topic];
+    const id = await this.schemaId(registry, subject, spec, true);
     return registry.encode(id, record.key);
   }
 
@@ -232,9 +233,8 @@ export class SchemaRegistrySerializer implements Serializer {
     subject: string,
     spec: SchemaSpec | undefined,
     isKey: boolean,
-    topic: string,
   ): Promise<number> {
-    const cacheKey = `${topic}:${isKey ? "key" : "value"}`;
+    const cacheKey = `${isKey ? "key" : "value"}:${subject}`;
     const cached = this.idCache.get(cacheKey);
     if (cached) return cached;
 

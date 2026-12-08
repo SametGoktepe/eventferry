@@ -60,7 +60,7 @@
 import type { Logger, Waker } from "@eventferry/core";
 import { NoopLogger } from "@eventferry/core";
 import * as mssql from "mssql";
-import { assertIdent } from "./ident.js";
+import { assertIdent, assertUrn } from "./ident.js";
 
 /** Base for all edition-refusal errors across this package's wakers. */
 export class MssqlEngineEditionUnsupportedError extends Error {
@@ -719,47 +719,4 @@ function wrapDefensive(
       });
     }
   };
-}
-
-/**
- * URN validator for Service Broker object names that the T-SQL grammar
- * forces us to literal-interpolate (e.g. `CREATE SERVICE [name]`). The
- * waker only USES these names at runtime — DDL is emitted by
- * `createServiceBrokerSetupSql` — but we still validate to fail fast on
- * obviously malformed input.
- *
- * Allowed: printable ASCII (0x20..0x7e) MINUS the SQL grammar
- * meta-characters `'`, `;`, `[`, `]`. Rejects the SQL comment
- * sequences `--` and `/*`. Length capped at 256 (Service Broker object
- * name limit, `sysname`).
- *
- * Inlined here (rather than imported from `./urn.js`) so this file is
- * self-contained; the sibling `urn.ts` can be added later for cross-
- * module reuse without changing the waker's behaviour.
- */
-function assertUrn(value: string, label: string): string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 256) {
-    throw new TypeError(
-      `MssqlServiceBrokerWaker: invalid URN for ${label}: length must be 1..256`,
-    );
-  }
-  if (value.includes("--") || value.includes("/*")) {
-    throw new TypeError(
-      `MssqlServiceBrokerWaker: invalid URN for ${label}: contains SQL comment sequence`,
-    );
-  }
-  for (let i = 0; i < value.length; i++) {
-    const c = value.charCodeAt(i);
-    if (c < 0x20 || c > 0x7e) {
-      throw new TypeError(
-        `MssqlServiceBrokerWaker: invalid URN for ${label}: non-printable-ASCII at offset ${i}`,
-      );
-    }
-    if (c === 0x27 /* ' */ || c === 0x3b /* ; */ || c === 0x5b /* [ */ || c === 0x5d /* ] */) {
-      throw new TypeError(
-        `MssqlServiceBrokerWaker: invalid URN for ${label}: contains forbidden character at offset ${i}`,
-      );
-    }
-  }
-  return value;
 }

@@ -110,8 +110,8 @@ export interface PublishableMessage {
  * - `retriable` — transient (broker unreachable, leader election, request
  *   timeout); retry per the configured backoff policy. The default for any
  *   unclassified error.
- * - `fatal` — the producer or the credentials are broken (fenced epoch,
- *   authentication failed, ACL denied). Retrying cannot help; the relay
+ * - `fatal` — the producer or the credentials are broken (authentication
+ *   failed, ACL denied). Retrying cannot help; the relay
  *   short-circuits straight to the DLQ + `dead` status.
  * - `poison` — the message itself is rejectable by every broker
  *   (oversized record, corrupt payload, schema-registry refused encoding).
@@ -130,7 +130,8 @@ export interface PublishableMessage {
  *   from `fatal` because the `KafkaPublisher` can transparently
  *   `disconnect + connect + initTransactions` once before falling back
  *   to fatal (`autoRecoverFromFence: true` on the publisher, default
- *   `false` to keep multi-instance behavior surprise-free).
+ *   `false` to keep multi-instance behavior surprise-free). A fenced result
+ *   that reaches the relay is terminal, handled exactly like `fatal`.
  */
 export type PublishErrorKind =
   | "retriable"

@@ -13,6 +13,7 @@ import type {
   RetryConfig,
   Serializer,
 } from "@eventferry/core";
+import { setTimeout as sleep } from "node:timers/promises";
 import { rowToRecord, type OutboxRow } from "./row.js";
 
 /**
@@ -108,9 +109,11 @@ export interface MysqlBinlogRelayOptions {
  * by an internal claim-based retry loop (the core `Relay` over a
  * `claimFailedOnly` store), reusing the existing backoff / DLQ / dead handling.
  *
- * At-least-once: a commit's position is acknowledged only after its batch's
- * side effects commit, so a crash re-streams and re-publishes (a duplicate
- * idempotent consumers absorb). Ordering is best-effort per aggregate — a
+ * A commit's position is acknowledged only after its batch's side effects
+ * commit; a batch that fails outright is demoted to `failed` for the retry
+ * loop. The position is not persisted, so a restart tails from the end of the
+ * log (or `startPosition`): rows committed while the relay was down stay
+ * `pending` until a polling pass drains them. Ordering is best-effort per aggregate — a
  * retried failure lands after later same-aggregate rows; use the polling
  * relay (default `Relay` + `MysqlStore`) when strict ordering matters.
  */
@@ -129,6 +132,9 @@ export class MysqlBinlogRelay {
   private buffer: DecodedInsert[] = [];
   private tail: Promise<void> = Promise.resolve();
   private running = false;
+  private stopController = new AbortController();
+  /** First demotion retry delay; doubles up to 30s. Overridable by tests. */
+  protected readonly demoteRetryBaseMs: number = 1000;
 
   constructor(opts: MysqlBinlogRelayOptions) {
     this.store = opts.store;
@@ -155,6 +161,7 @@ export class MysqlBinlogRelay {
   async start(): Promise<void> {
     if (this.running) return;
     this.running = true;
+    this.stopController = new AbortController();
     await this.retryRelay.start();
     this.stream = this.createBinlogStream();
     await this.stream.start({
@@ -169,7 +176,7 @@ export class MysqlBinlogRelay {
       },
       onError: (err) => {
         this.log.error("binlog stream error", { error: err.message });
-        this.hooks.onError?.(err);
+        this.safeHook(() => this.hooks.onError?.(err));
       },
     });
     this.log.info("mysql binlog relay started", {
@@ -181,6 +188,7 @@ export class MysqlBinlogRelay {
   async stop(): Promise<void> {
     if (!this.running) return;
     this.running = false;
+    this.stopController.abort(); // cut short a demotion retry wait
     await this.stream?.stop();
     await this.tail;
     await this.retryRelay.stop();
@@ -202,13 +210,62 @@ export class MysqlBinlogRelay {
       }
       await this.stream?.acknowledge(position);
     } catch (err) {
-      // A failure here MUST NOT advance the position: the commit is re-streamed
-      // and re-published on reconnect.
+      // The binlog position is not persisted, so nothing would ever re-stream
+      // this commit: hand its rows to the retry loop instead. Rows already
+      // marked done are left alone by markFailed's status guard.
       const error = err instanceof Error ? err : new Error(String(err));
-      this.log.error("binlog batch failed; not acknowledging", {
+      this.log.error("binlog batch failed; demoting its rows to failed", {
         error: error.message,
       });
-      this.hooks.onError?.(error);
+      this.safeHook(() => this.hooks.onError?.(error));
+      await this.demote(batch);
+    }
+  }
+
+  /**
+   * The retry loop only claims failed rows, so a row left pending here would
+   * never be published: keep retrying (with backoff) until stop().
+   */
+  private async demote(batch: DecodedInsert[]): Promise<void> {
+    let ids = batch.map(({ row }) => String(row.id));
+    for (let delay = this.demoteRetryBaseMs; ; delay = Math.min(delay * 2, 30_000)) {
+      ids = await this.tryDemote(ids);
+      if (ids.length === 0) return;
+      if (!this.running) break;
+      await sleep(delay, undefined, { signal: this.stopController.signal }).catch(
+        () => undefined, // aborted by stop(): one last attempt, then give up
+      );
+    }
+    this.log.error("relay stopped before failed binlog rows were demoted; they stay pending", {
+      recordIds: ids,
+    });
+  }
+
+  /** Returns the ids that could not be demoted. */
+  private async tryDemote(ids: string[]): Promise<string[]> {
+    const left: string[] = [];
+    for (const id of ids) {
+      try {
+        await this.store.markFailed(id, null, "failed");
+      } catch (err) {
+        left.push(id);
+        this.log.warn("could not demote a failed binlog row; will retry", {
+          recordId: id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    return left;
+  }
+
+  /** Hooks are observers: a throwing one must not fail a batch. */
+  private safeHook(fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      this.log.warn("relay hook threw", {
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 
@@ -226,13 +283,15 @@ export class MysqlBinlogRelay {
       if (!record) continue;
       if (result.ok) {
         succeeded.push(record.id);
-        this.hooks.onPublished?.(result);
+        this.safeHook(() => this.hooks.onPublished?.(result));
       } else {
         await this.store.markFailed(record.id, null, "failed");
-        this.hooks.onFailed?.(
-          record,
-          result.error ?? new Error("publish failed"),
-          true,
+        this.safeHook(() =>
+          this.hooks.onFailed?.(
+            record,
+            result.error ?? new Error("publish failed"),
+            true,
+          ),
         );
       }
     }
@@ -261,6 +320,9 @@ function createZongjiBinlogStream(config: BinlogReplicationConfig): BinlogStream
         user: config.user,
         password: config.password,
         serverId: config.serverId ?? deriveServerId(),
+        // JSON columns as text, parsed once by rowToRecord. zongji 0.6 always
+        // returns text; 0.7+ returns parsed values unless this is set.
+        jsonStrings: true,
       });
 
       // Track the latest position seen per transaction so a single ROTATE
@@ -372,9 +434,8 @@ function rowsAreFor(evt: BinlogEventLike, table: string): boolean {
 }
 
 function normalizeRow(raw: Record<string, unknown>): OutboxRow {
-  const json = (v: unknown) =>
-    typeof v === "string" ? JSON.parse(v) : (v ?? null);
-  const headers = json(raw["headers"]) as Record<string, string> | null;
+  // JSON columns stay as zongji's JSON text: rowToRecord parses them once.
+  const headers = (raw["headers"] ?? null) as Record<string, string> | null;
   return {
     id: String(raw["id"]),
     message_id: String(raw["message_id"] ?? ""),
@@ -382,7 +443,7 @@ function normalizeRow(raw: Record<string, unknown>): OutboxRow {
     aggregate_id: String(raw["aggregate_id"] ?? ""),
     topic: String(raw["topic"] ?? ""),
     key: (raw["key"] as string | null) ?? null,
-    payload: json(raw["payload"]),
+    payload: raw["payload"] ?? null,
     headers,
     trace_id: (raw["trace_id"] as string | null) ?? null,
     status: Number(raw["status"] ?? 0),

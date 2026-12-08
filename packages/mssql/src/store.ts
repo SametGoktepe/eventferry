@@ -115,6 +115,36 @@ const DEFAULT_PURGE_BATCH_SIZE = 1000;
 // status code 1 (processing) is set inline in the claim SQL; no JS constant needed
 const DONE = OUTBOX_STATUS_CODE.done;
 const FAILED = OUTBOX_STATUS_CODE.failed;
+/** pending + processing: the only rows a relay may still demote or requeue. */
+const LIVE_STATUSES = `${OUTBOX_STATUS_CODE.pending}, ${OUTBOX_STATUS_CODE.processing}`;
+
+/** Column widths of the bound NVARCHAR parameters (must match the migration DDL). */
+const COLUMN_LIMITS = {
+  messageId: 64,
+  aggregateType: 128,
+  aggregateId: 128,
+  topic: 256,
+  key: 256,
+  traceId: 64,
+} as const;
+
+/**
+ * tedious truncates an over-long NVARCHAR(n) parameter without an error,
+ * which would silently corrupt ids and keys, so reject it up front.
+ */
+function assertColumnLimits(
+  msg: Readonly<Partial<Record<keyof typeof COLUMN_LIMITS, unknown>>>,
+): void {
+  for (const field of Object.keys(COLUMN_LIMITS) as (keyof typeof COLUMN_LIMITS)[]) {
+    const max = COLUMN_LIMITS[field];
+    const value = msg[field];
+    if (typeof value === "string" && value.length > max) {
+      throw new RangeError(
+        `MssqlStore.enqueue: ${field} is ${value.length} characters; the column holds at most ${max}`,
+      );
+    }
+  }
+}
 
 /**
  * SQL Server outbox store. Owns every SQL string and parameter binding for
@@ -300,6 +330,7 @@ export class MssqlStore implements OutboxStore {
       );
     }
     assertTransactionBegun(tx);
+    assertColumnLimits(msg);
 
     // Defensive copy — never mutate the caller's headers object.
     const headers = { ...(msg.headers ?? {}) };
@@ -597,7 +628,8 @@ UPDATE ${this.qualifiedTable}
 SET    status        = @status,
        attempts      = attempts + 1,
        next_retry_at = @nextRetryAt
-WHERE  id = @id;
+WHERE  id = @id
+  AND  status IN (${LIVE_STATUSES});
 `;
     const request = this.pool.request();
     // BIGINT bound from a JS string — tedious accepts the string form
@@ -625,7 +657,8 @@ UPDATE ${this.qualifiedTable}
 SET    status        = ${FAILED},
        claimed_at    = NULL,
        next_retry_at = @retryAt
-WHERE  id = @id;
+WHERE  id = @id
+  AND  status IN (${LIVE_STATUSES});
 `;
     const request = this.pool.request();
     request.input("id", mssql.BigInt, recordId);
