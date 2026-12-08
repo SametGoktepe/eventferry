@@ -1,6 +1,12 @@
 # The docs site is its own pnpm root, kept apart from the library workspace
-# (its overrides pin vite 7; VitePress 1 needs vite 5).
+# (its overrides pin vite 7, which VitePress 1's plugin-vue does not accept).
 packages: []
+
+# VitePress 1.6.4 asks for vite ^5, and no vite 5 release fixes
+# GHSA-p4f5-76q4-ffq7 (critical, < 6.4.6). plugin-vue 5.2 accepts vite 6, so
+# force the patched 6.x line. Drop this once VitePress depends on it itself.
+overrides:
+  vite: "^6.4.6"
 
 allowBuilds:
   esbuild: true # vite's bundler
