@@ -63,11 +63,6 @@
   "peerDependencies": {
     "mssql": ">=10.0.0 <13.0.0"
   },
-  "peerDependenciesMeta": {
-    "mssql": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@eventferry/core": "workspace:*",
     "@types/mssql": "^12.3.0",

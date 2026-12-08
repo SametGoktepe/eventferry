@@ -41,14 +41,19 @@ npm i @eventferry/all mssql kafkajs aws-msk-iam-sasl-signer-js
 npm i @eventferry/all pg @confluentinc/kafka-javascript @kafkajs/confluent-schema-registry
 ```
 
-### Optional native peers
+### Native peers
 
-All native drivers are **optional peers** — install only what your engines and
-brokers actually need:
+The database drivers are **required peers** — `@eventferry/all` imports every
+adapter, so npm 7+ and pnpm 8+ install them automatically (with Yarn or
+`--legacy-peer-deps`, install them yourself):
 
 - `pg` — for `@eventferry/postgres`
 - `mysql2` — for `@eventferry/mysql`
 - `mssql` — for `@eventferry/mssql` and `@eventferry/mssql-cdc-relay`
+
+The rest are **optional peers**, loaded only when used — install what your
+brokers actually need:
+
 - `kafkajs` **or** `@confluentinc/kafka-javascript` — pick one Kafka client
 - `@kafkajs/confluent-schema-registry` — for `@eventferry/schema-registry`
 - `aws-msk-iam-sasl-signer-js` — for `@eventferry/kafka-iam` (MSK IAM auth)

@@ -1,6 +1,9 @@
 import type { PublishableMessage, PublishResult } from "@eventferry/core";
 import { classifyConfluentError } from "./confluent-classifier.js";
-import { buildConfluentClientConfig } from "./confluent-config.js";
+import {
+  buildConfluentClientConfig,
+  buildConfluentProducerConfig,
+} from "./confluent-config.js";
 import { resolveTransactionalId } from "./transactional-id.js";
 import type {
   KafkaConnectionConfig,
@@ -108,10 +111,7 @@ export class ConfluentDriver implements KafkaDriver {
       ? await resolveTransactionalId(this.opts.transactionalId)
       : undefined;
     return kafka.producer({
-      kafkaJS: {
-        idempotent: this.opts.idempotent ?? true,
-        ...(resolvedTxId ? { transactionalId: resolvedTxId } : {}),
-      },
+      kafkaJS: buildConfluentProducerConfig(this.opts, resolvedTxId),
     });
   }
 
@@ -135,17 +135,10 @@ export class ConfluentDriver implements KafkaDriver {
   async sendBatch(messages: PublishableMessage[]): Promise<PublishResult[]> {
     if (!this.producer) throw new Error("ConfluentDriver not connected");
     const topicMessages = groupByTopic(messages);
-    const acks = this.opts.acks ?? -1;
-    const compression = this.opts.compression;
-
+    // acks/compression are producer config (see buildConfluentProducerConfig).
     const doSends = async (target: CkProducer | CkTransaction) => {
       for (const tm of topicMessages) {
-        await target.send({
-          topic: tm.topic,
-          messages: tm.messages,
-          acks,
-          ...(compression && compression !== "none" ? { compression } : {}),
-        });
+        await target.send({ topic: tm.topic, messages: tm.messages });
       }
     };
 

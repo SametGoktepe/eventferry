@@ -60,14 +60,9 @@
     "node": ">=18"
   },
   "peerDependencies": {
-    "@eventferry/core": "workspace:*",
-    "@eventferry/mssql": "workspace:*",
+    "@eventferry/core": "workspace:^",
+    "@eventferry/mssql": "workspace:^",
     "mssql": ">=10 <13"
-  },
-  "peerDependenciesMeta": {
-    "mssql": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@eventferry/core": "workspace:*",
