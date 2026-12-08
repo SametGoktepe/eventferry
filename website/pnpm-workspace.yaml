@@ -1,0 +1,6 @@
+# The docs site is its own pnpm root, kept apart from the library workspace
+# (its overrides pin vite 7; VitePress 1 needs vite 5).
+packages: []
+
+allowBuilds:
+  esbuild: true # vite's bundler

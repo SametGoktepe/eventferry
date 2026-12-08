@@ -45,3 +45,6 @@ Thumbs.db
 *.bak
 *.tmp
 *.cache
+
+# VitePress docs site
+website/.vitepress/cache/
