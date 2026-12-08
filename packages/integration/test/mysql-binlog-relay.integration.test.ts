@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Pool } from "mysql2/promise";
+import mysql, { type Pool } from "mysql2/promise";
 import {
   MysqlBinlogRelay,
   MysqlStore,
   createMigrationSql,
+  type BinlogReplicationConfig,
 } from "@eventferry/mysql";
 import { KafkaPublisher } from "@eventferry/kafka";
 import {
@@ -24,7 +25,7 @@ describe("MysqlBinlogRelay against real MySQL 8 + Redpanda", () => {
     await pool.end();
   });
 
-  async function setupStream() {
+  async function setupStream(binlog: Partial<BinlogReplicationConfig> = {}) {
     const table = uniqueName("outbox");
     const topic = uniqueName("orders");
     await pool.query(createMigrationSql(table));
@@ -45,6 +46,10 @@ describe("MysqlBinlogRelay against real MySQL 8 + Redpanda", () => {
         // Unique serverId per test so concurrent or sequential readers don't
         // collide on MySQL's replica-id check.
         serverId: 900_000 + Math.floor(Math.random() * 90_000),
+        // Plain TCP to the throwaway container: since mysql2 3.23.1 a
+        // caching_sha2_password login needs this (see the cold-user tests).
+        allowPublicKeyRetrieval: true,
+        ...binlog,
       },
       failedPollIntervalMs: 500,
     });
@@ -133,6 +138,69 @@ describe("MysqlBinlogRelay against real MySQL 8 + Redpanda", () => {
         (m) => JSON.parse(m.value.toString("utf8")) as { n: number },
       );
       expect(payloads.map((p) => p.n)).toEqual([1, 2, 3]);
+    } finally {
+      await relay.stop();
+    }
+  });
+
+  // A user that has never logged in has no cached credential on the server, so
+  // caching_sha2_password must do the full exchange (RSA key or TLS). The
+  // shared pool's user is already cached, which would hide a missing opt-in.
+  async function createColdUser(): Promise<{ user: string; password: string }> {
+    const user = uniqueName("cold");
+    const password = "cold-pass";
+    const { host, port, database } = mysqlInfo();
+    const root = await mysql.createConnection({
+      host,
+      port,
+      user: "root",
+      password: process.env.MYSQL_ROOT_PASSWORD,
+      allowPublicKeyRetrieval: true,
+    });
+    try {
+      await root.query(
+        `CREATE USER '${user}'@'%' IDENTIFIED WITH caching_sha2_password BY '${password}'`,
+      );
+      await root.query(
+        `GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO '${user}'@'%'`,
+      );
+      await root.query(`GRANT SELECT ON \`${database}\`.* TO '${user}'@'%'`);
+    } finally {
+      await root.end();
+    }
+    return { user, password };
+  }
+
+  it("refuses a cold caching_sha2_password user on plain TCP unless allowPublicKeyRetrieval is set", async () => {
+    const cold = await createColdUser();
+    const denied = await setupStream({ ...cold, allowPublicKeyRetrieval: false });
+    try {
+      await expect(denied.relay.start()).rejects.toMatchObject({
+        code: "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED",
+      });
+    } finally {
+      await denied.relay.stop();
+    }
+
+    // The refused login cached nothing, so this is still the full RSA exchange.
+    const allowed = await setupStream({ ...cold, allowPublicKeyRetrieval: true });
+    try {
+      await allowed.relay.start();
+    } finally {
+      await allowed.relay.stop();
+    }
+  });
+
+  it("connects a cold caching_sha2_password user over TLS without key retrieval", async () => {
+    const cold = await createColdUser();
+    const { relay } = await setupStream({
+      ...cold,
+      allowPublicKeyRetrieval: false,
+      // Verified against the container's own CA (no host-name check by default).
+      ssl: { ca: process.env.MYSQL_CA_PEM },
+    });
+    try {
+      await relay.start();
     } finally {
       await relay.stop();
     }

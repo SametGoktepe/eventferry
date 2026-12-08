@@ -13,6 +13,7 @@ import type {
   RetryConfig,
   Serializer,
 } from "@eventferry/core";
+import type { SslOptions } from "mysql2";
 import { setTimeout as sleep } from "node:timers/promises";
 import { rowToRecord, type OutboxRow } from "./row.js";
 
@@ -46,6 +47,23 @@ export interface BinlogReplicationConfig {
    * yourself (e.g. in your app's KV store) by subscribing to commit events.
    */
   startPosition?: BinlogPosition;
+  /**
+   * TLS for the binlog connections, passed to mysql2's `ssl` option: an SSL
+   * profile name (e.g. `"Amazon RDS"`) or mysql2 `SslOptions` (`ca`, `cert`,
+   * `key`, `rejectUnauthorized` (default true), ...). Default: no TLS. Over
+   * TLS, `caching_sha2_password` (the MySQL 8 default) needs no RSA key
+   * exchange, so this is the recommended way to authenticate.
+   */
+  ssl?: string | SslOptions;
+  /**
+   * Let mysql2 request the server's RSA public key over a non-TLS connection.
+   * mysql2 >= 3.23.1 refuses by default, so without TLS a MySQL 8
+   * `caching_sha2_password` user fails with "...needs the server's RSA public
+   * key..." whenever the server's auth cache is cold. The key is not
+   * verified, so a man-in-the-middle can recover the password: prefer `ssl`.
+   * Default: false.
+   */
+  allowPublicKeyRetrieval?: boolean;
 }
 
 /** A binlog coordinate. (file, offset) — MySQL's analogue of a Postgres LSN. */
@@ -323,6 +341,11 @@ function createZongjiBinlogStream(config: BinlogReplicationConfig): BinlogStream
         // JSON columns as text, parsed once by rowToRecord. zongji 0.6 always
         // returns text; 0.7+ returns parsed values unless this is set.
         jsonStrings: true,
+        ssl: config.ssl,
+        // Only when set: older mysql2 warns about option keys it does not know.
+        ...(config.allowPublicKeyRetrieval !== undefined && {
+          allowPublicKeyRetrieval: config.allowPublicKeyRetrieval,
+        }),
       });
 
       // Track the latest position seen per transaction so a single ROTATE

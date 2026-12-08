@@ -128,6 +128,18 @@ describe("zongji binlog stream", () => {
     expect(zongji.ctorOpts).toMatchObject({ jsonStrings: true });
   });
 
+  it("forwards ssl and allowPublicKeyRetrieval to the zongji connection", async () => {
+    const ssl = { ca: "-----BEGIN CERTIFICATE-----", rejectUnauthorized: true };
+    const { zongji } = await start({ ...BASE, ssl, allowPublicKeyRetrieval: true });
+    expect(zongji.ctorOpts).toMatchObject({ ssl, allowPublicKeyRetrieval: true });
+  });
+
+  it("leaves allowPublicKeyRetrieval off the connection when unset", async () => {
+    // Older mysql2 warns about any option key it does not know.
+    const { zongji } = await start(BASE);
+    expect(zongji.ctorOpts).not.toHaveProperty("allowPublicKeyRetrieval");
+  });
+
   it("follows the binlog file named by a ROTATE event", async () => {
     const { zongji, commits } = await start(BASE);
     zongji.emit("rotate", { binlogName: "bin.000002", position: 4 });
