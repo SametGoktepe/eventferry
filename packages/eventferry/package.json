@@ -1,6 +1,6 @@
 {
   "name": "eventferry",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Transactional outbox for Node.js & TypeScript — write your data and your events in one transaction, publish to Kafka/Redpanda from PostgreSQL, MySQL/MariaDB or SQL Server. Alias of @eventferry/all.",
   "type": "module",
   "main": "./dist/index.cjs",

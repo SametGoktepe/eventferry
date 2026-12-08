@@ -1,6 +1,6 @@
 {
   "name": "@eventferry/mssql-cdc-relay",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "SQL Server CDC-driven Waker for the eventferry transactional outbox (sub-second latency via Change Data Capture; requires SQL Server Agent — not available on Azure SQL Database)",
   "type": "module",
   "main": "./dist/index.cjs",

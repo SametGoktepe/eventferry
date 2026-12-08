@@ -1,6 +1,6 @@
 {
   "name": "@eventferry/kafka",
-  "version": "3.5.3",
+  "version": "3.5.4",
   "description": "Kafka/Redpanda publisher for the eventferry transactional outbox (kafkajs + confluent drivers)",
   "type": "module",
   "main": "./dist/index.cjs",

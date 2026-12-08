@@ -1,5 +1,13 @@
 # @eventferry/mssql
 
+## 1.2.3
+
+### Patch Changes
+
+- 3066032: Make eventferry findable on npm: every package description now says "transactional outbox", and the new unscoped `eventferry` package re-exports `@eventferry/all` so `npm i eventferry` works. Also fixes two export names in the `@eventferry/all` README that did not exist (`createListenNotifyWaker` → `PostgresNotifyWaker`, `MysqlPollingWaker` → `MysqlBinlogRelay`).
+- Updated dependencies [3066032]
+  - @eventferry/core@3.4.2
+
 ## 1.2.2
 
 ### Patch Changes
