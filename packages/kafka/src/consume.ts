@@ -32,8 +32,14 @@ export interface IncomingKafkaMessage {
   partition?: number;
 }
 
-/** Headers as the underlying clients deliver them: bytes, strings, or undefined. */
-export type IncomingHeaders = Record<string, Buffer | string | undefined>;
+/**
+ * Headers as the underlying clients deliver them: bytes, strings, undefined,
+ * or an array of values when a key is repeated (kafkajs `IHeaders`).
+ */
+export type IncomingHeaders = Record<
+  string,
+  Buffer | string | (Buffer | string)[] | undefined
+>;
 
 /** Headers normalized to UTF-8 strings (the form most application code wants). */
 export type DecodedHeaders = Record<string, string>;
@@ -69,17 +75,27 @@ export interface DecodeOptions<V> {
 
 /**
  * Normalize headers to a plain string→string map. Buffers are read as UTF-8;
- * `undefined` entries are dropped (consumers occasionally surface absent
- * headers as `undefined` values).
+ * `undefined` entries and empty arrays are dropped (consumers occasionally
+ * surface absent headers as `undefined` values). A repeated key, which kafkajs
+ * delivers as an array, keeps its LAST value — the same rule as the Java
+ * client's `Headers.lastHeader()`.
  */
 export function decodeHeaders(raw?: IncomingHeaders): DecodedHeaders {
   if (!raw) return {};
   const out: DecodedHeaders = {};
   for (const [k, v] of Object.entries(raw)) {
-    if (v === undefined || v === null) continue;
-    out[k] = Buffer.isBuffer(v) ? v.toString("utf8") : v;
+    const s = headerToString(v);
+    if (s !== undefined) out[k] = s;
   }
   return out;
+}
+
+/** One header value as a string; arrays yield their last element. */
+function headerToString(v: IncomingHeaders[string] | null): string | undefined {
+  const last = Array.isArray(v) ? v[v.length - 1] : v;
+  if (typeof last === "string") return last;
+  if (Buffer.isBuffer(last)) return last.toString("utf8");
+  return undefined;
 }
 
 /**
@@ -219,9 +235,5 @@ function readHeader(
   headers: IncomingHeaders | DecodedHeaders,
   name: string,
 ): string | undefined {
-  const v = (headers as Record<string, Buffer | string | undefined>)[name];
-  if (v === undefined || v === null) return undefined;
-  if (typeof v === "string") return v;
-  if (Buffer.isBuffer(v)) return v.toString("utf8");
-  return undefined;
+  return headerToString(headers[name]);
 }

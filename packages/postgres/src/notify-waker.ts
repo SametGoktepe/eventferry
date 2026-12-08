@@ -8,7 +8,8 @@ import { assertIdent } from "./ident.js";
  * the relay's lifetime and would never return to the pool.
  */
 export interface NotificationConnection {
-  connect(): Promise<void>;
+  /** Resolved value is ignored (`pg.Client.connect()` resolves to the client). */
+  connect(): Promise<unknown>;
   query(sql: string): Promise<unknown>;
   on(
     event: "notification",
