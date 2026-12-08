@@ -1,6 +1,6 @@
 {
   "name": "@eventferry/mssql",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "SQL Server (Azure SQL DB / on-prem) outbox store adapter for @eventferry",
   "type": "module",
   "main": "./dist/index.cjs",
