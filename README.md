@@ -1,4 +1,9 @@
-<h1 align="center">Eventferry</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/eventferry-readme-dark.png">
+    <img src="./assets/brand/eventferry-readme.png" width="800" alt="Eventferry logo beside a puffin carrying an event parcel">
+  </picture>
+</h1>
 <p align="center">
   Transactional outbox for <b>PostgreSQL, MySQL/MariaDB, SQL Server</b> + <b>Kafka/Redpanda</b> — reliable event publishing for Node.js &amp; TypeScript.<br>
   Write your data and your events in <b>one transaction</b>; eventferry ferries them to the broker — at&#8209;least&#8209;once, in order, with retries and dead&#8209;lettering.

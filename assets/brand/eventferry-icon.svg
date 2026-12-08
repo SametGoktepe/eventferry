@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Eventferry</title>
+  <rect width="64" height="64" rx="15" fill="#103F40"/>
+  <path d="M9 28h6v7H9zm9 0h6v7h-6zm9 0h6v7h-6z" fill="#FF913F"/>
+  <path d="M36 35V17h13l5 11v3l-11 4z" fill="#B7E7C9"/>
+  <path d="M40 21h6.3l2.3 5H40z" fill="#103F40"/>
+  <path d="M6 38h37l12-5h4l-6.4 10.2C50.5 46.6 47 49 42 49H17l-3-4h11l2-3H9z" fill="#FFF1D7"/>
+  <path d="M12 52h29l-3 3H9z" fill="#B7E7C9"/>
+</svg>
