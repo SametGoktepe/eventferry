@@ -39,9 +39,9 @@ export interface CreateCdcEnablementSqlOptions {
    * picks the PK). Only meaningful when `supportsNetChanges` is `true`.
    */
   indexName?: string | null;
-  /** Watermark table name. Default `'outbox_cdc_watermark'`. */
+  /** Watermark table name. Default `'cdc_watermark'` (matches `MssqlCdcWaker`). */
   watermarkTable?: string;
-  /** Watermark table schema. Default `'dbo'`. */
+  /** Watermark table schema. Default `'eventferry'` (matches `MssqlCdcWaker`). */
   watermarkSchema?: string;
 }
 
@@ -93,11 +93,11 @@ export function createCdcEnablementSql(
     "captureInstance",
   );
   const watermarkTable = assertIdent(
-    opts?.watermarkTable ?? "outbox_cdc_watermark",
+    opts?.watermarkTable ?? "cdc_watermark",
     "watermarkTable",
   );
   const watermarkSchema = assertIdent(
-    opts?.watermarkSchema ?? "dbo",
+    opts?.watermarkSchema ?? "eventferry",
     "watermarkSchema",
   );
   const roleName = opts?.roleName ?? null;
@@ -150,15 +150,24 @@ IF NOT EXISTS (
         @capture_instance     = N'${captureInstance}',
         @index_name           = ${indexNameSql};
 
--- 4. Watermark table the relay uses to advance through change-table LSNs.
---    Single row per capture_instance; relay UPDATEs last_processed_lsn after
---    each successful batch.
+-- 4. Watermark table MssqlCdcWaker reads: one row per capture_instance,
+--    last_lsn = next LSN to read. Seeded at the capture instance's min LSN.
+IF SCHEMA_ID(N'${watermarkSchema}') IS NULL
+    EXEC(N'CREATE SCHEMA [${watermarkSchema}]');
+
 IF OBJECT_ID(N'[${watermarkSchema}].[${watermarkTable}]', N'U') IS NULL
     CREATE TABLE [${watermarkSchema}].[${watermarkTable}] (
-        capture_instance   NVARCHAR(128) NOT NULL PRIMARY KEY,
-        last_processed_lsn BINARY(10)    NOT NULL,
-        updated_at         DATETIME2(3)  NOT NULL
+        capture_instance NVARCHAR(128) NOT NULL PRIMARY KEY,
+        last_lsn         BINARY(10)    NOT NULL,
+        updated_at       DATETIME2(3)  NOT NULL
             CONSTRAINT [DF_${watermarkTable}_updated_at] DEFAULT (SYSUTCDATETIME())
     );
+
+INSERT INTO [${watermarkSchema}].[${watermarkTable}] (capture_instance, last_lsn)
+SELECT N'${captureInstance}', sys.fn_cdc_get_min_lsn(N'${captureInstance}')
+WHERE NOT EXISTS (
+    SELECT 1 FROM [${watermarkSchema}].[${watermarkTable}]
+    WHERE capture_instance = N'${captureInstance}'
+);
 `;
 }

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildConfluentClientConfig } from "../src/confluent-config.js";
+import {
+  buildConfluentClientConfig,
+  buildConfluentProducerConfig,
+} from "../src/confluent-config.js";
 
 describe("buildConfluentClientConfig — base shape", () => {
   it("passes brokers + clientId through to the kafkaJS surface", () => {
@@ -305,5 +308,33 @@ describe("buildConfluentClientConfig — librdkafka stats hook", () => {
     });
     const cb = librdkafka["stats_cb"] as (raw: string) => void;
     expect(() => cb('{"ok":true}')).not.toThrow();
+  });
+});
+
+describe("buildConfluentProducerConfig", () => {
+  it("puts acks (default -1) and idempotence on the producer config", () => {
+    expect(buildConfluentProducerConfig({ brokers: ["b"] })).toEqual({
+      idempotent: true,
+      acks: -1,
+    });
+  });
+
+  it("carries acks, compression and transactionalId through", () => {
+    expect(
+      buildConfluentProducerConfig(
+        { brokers: ["b"], acks: 1, compression: "snappy", idempotent: false },
+        "tx-1",
+      ),
+    ).toEqual({
+      idempotent: false,
+      acks: 1,
+      compression: "snappy",
+      transactionalId: "tx-1",
+    });
+  });
+
+  it('omits compression when set to "none"', () => {
+    const cfg = buildConfluentProducerConfig({ brokers: ["b"], compression: "none" });
+    expect(cfg).not.toHaveProperty("compression");
   });
 });

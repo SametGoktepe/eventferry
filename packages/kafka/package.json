@@ -1,6 +1,6 @@
 {
   "name": "@eventferry/kafka",
-  "version": "3.5.0",
+  "version": "3.5.1",
   "description": "Kafka/Redpanda publisher for @eventferry (kafkajs + confluent drivers)",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -81,6 +81,6 @@
     "kafkajs": "^2.2.4",
     "tsup": "^8.3.5",
     "typescript": "^5.7.2",
-    "vitest": "^3.2.6"
+    "vitest": "^3.2.7"
   }
 }

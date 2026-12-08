@@ -617,6 +617,27 @@ describe("MssqlCdcWaker poll loop — error surface", () => {
     await waker.stop();
   });
 
+  it("clamps the stored watermark to min_lsn on retention overrun, so the next compare-and-set (prior = effective_from) can match", async () => {
+    const pool = new FakePool();
+    pool.programResponses([ENGINE_OK, RW_DB, WATERMARK_EXISTS, pollResult({ rows: [] })]);
+    const waker = new MssqlCdcWaker({ pool: pool as unknown as never, pollIntervalMs: 100 });
+    await waker.start(vi.fn());
+    await vi.advanceTimersByTimeAsync(0);
+    await flushMicrotasks();
+
+    const pollSql = pool.requests
+      .flatMap((r) => r.calls)
+      .find((c) => c.kind === "batch")!.sql;
+    const overrunBranch = pollSql.slice(
+      pollSql.indexOf("SET @retention_overrun = 1"),
+      pollSql.indexOf("SELECT\n    CAST(1 AS int)"),
+    );
+    expect(overrunBranch).toMatch(
+      /UPDATE \[eventferry\]\.\[cdc_watermark\]\s+SET\s+last_lsn\s*=\s*@min[\s\S]*WHERE\s+capture_instance\s*=\s*@ci\s+AND\s+last_lsn\s*=\s*@from/,
+    );
+    await waker.stop();
+  });
+
   it("surfaces MssqlCdcCaptureDisabledError via onError when capture is disabled (sp_cdc_disable_table/_db raced — covers the 'no active capture' detection)", async () => {
     const pool = new FakePool();
     pool.programResponses([

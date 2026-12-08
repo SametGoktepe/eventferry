@@ -384,7 +384,7 @@ describe("MssqlStore against real SQL Server 2022", () => {
   it("JSON payload + headers round-trip with unicode and emoji", async () => {
     const table = await freshTable();
     const payload = { msg: "merhaba — 你好 — שלום — 🎉" };
-    const headers = { "x-tenant": "tupir", "x-emoji": "🦋" };
+    const headers = { "x-tenant": "acme", "x-emoji": "🦋" };
     await enqueue(table, "a1", payload, headers);
 
     const store = new MssqlStore({ pool, table });
