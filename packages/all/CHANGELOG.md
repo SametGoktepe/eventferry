@@ -1,5 +1,17 @@
 # @eventferry/all
 
+## 3.3.1
+
+### Patch Changes
+
+- Updated dependencies [4c9ff9e]
+  - @eventferry/kafka@3.5.1
+  - @eventferry/mysql@3.3.4
+  - @eventferry/mssql@1.2.1
+  - @eventferry/mssql-cdc-relay@2.0.1
+  - @eventferry/postgres@3.3.3
+  - @eventferry/kafka-iam@0.2.2
+
 ## 3.3.0
 
 ### Minor Changes

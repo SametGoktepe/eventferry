@@ -1,5 +1,12 @@
 # @eventferry/kafka-iam
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [4c9ff9e]
+  - @eventferry/kafka@3.5.1
+
 ## 0.2.1
 
 ### Patch Changes
