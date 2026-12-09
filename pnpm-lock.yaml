@@ -145,8 +145,8 @@ importers:
         specifier: ^2.2.4
         version: 2.2.4
       mssql:
-        specifier: ^11.0.2
-        version: 11.0.2
+        specifier: ^11.0.3
+        version: 11.0.3
       mysql2:
         specifier: '>=3.23.1'
         version: 3.26.1(@types/node@22.20.7)
@@ -220,8 +220,8 @@ importers:
         specifier: ^20.0.0
         version: 20.19.43
       mssql:
-        specifier: ^11.0.2
-        version: 11.0.2
+        specifier: ^11.0.3
+        version: 11.0.3
       tsup:
         specifier: ^8.3.5
         version: 8.5.1(postcss@8.5.34)(typescript@5.9.3)(yaml@2.9.0)
@@ -247,8 +247,8 @@ importers:
         specifier: ^20.0.0
         version: 20.19.43
       mssql:
-        specifier: ^11.0.2
-        version: 11.0.2
+        specifier: ^11.0.3
+        version: 11.0.3
       tsup:
         specifier: ^8.3.5
         version: 8.5.1(postcss@8.5.34)(typescript@5.9.3)(yaml@2.9.0)
@@ -1934,8 +1934,8 @@ packages:
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
 
-  mssql@11.0.2:
-    resolution: {integrity: sha512-x3Rdo3aR7/gQgpcVWA5EexMTd/BtHzdOkv94MTvV137UglFOZUJER6wRlq2Fl4R0F7JqBpDYyV4hX1kMTP0j7A==}
+  mssql@11.0.3:
+    resolution: {integrity: sha512-4OH5xwn0L8okyOJ0k9Q3lJW+ZR4RL1lcf1jEyybVxtL9GlVhRpnaiRFVu+0fmgqMIIk1MvP7n+6Lfb6f5nzvpQ==}
     engines: {node: '>=18'}
     hasBin: true
 
@@ -4470,7 +4470,7 @@ snapshots:
 
   ms@2.1.3: {}
 
-  mssql@11.0.2:
+  mssql@11.0.3:
     dependencies:
       '@tediousjs/connection-string': 0.5.0
       commander: 11.1.0
