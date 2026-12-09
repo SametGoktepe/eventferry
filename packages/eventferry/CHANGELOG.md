@@ -1,5 +1,13 @@
 # eventferry
 
+## 1.2.3
+
+### Patch Changes
+
+- a919240: The repository moved to the Eventferry organization. The package metadata now points to the new repository and docs site: `homepage` is https://eventferry.github.io/eventferry/, and `repository` and `bugs` point to https://github.com/Eventferry/eventferry. The previous docs address returns 404. The code is unchanged.
+- Updated dependencies [a919240]
+  - @eventferry/all@3.4.3
+
 ## 1.2.2
 
 ### Patch Changes
