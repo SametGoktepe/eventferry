@@ -147,7 +147,7 @@ import {
   MssqlCdcWatermarkMissingError,
   MssqlCdcCaptureDisabledError,
   MssqlCdcRetentionOverrunError,
-} from "../src/waker.js";
+} from "../src/index.js";
 
 // --------------------------------------------------------------------------
 // Test helpers

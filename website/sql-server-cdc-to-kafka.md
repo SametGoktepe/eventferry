@@ -390,7 +390,7 @@ Latency is bounded by the CDC capture job, not by the waker. The capture job rea
 
 ### Failure modes
 
-The waker reports structural failures through `onError`, and a few conditions make `start()` throw. These are the errors the waker raises. The package does not export their classes, so match on `err.name`:
+The waker reports structural failures through `onError`, and a few conditions make `start()` throw. Since `@eventferry/mssql-cdc-relay` 2.1.0, all six classes are exported from the package root (and from `@eventferry/all`), so match them with `instanceof`. Each also sets `err.name` to its class name, for logs and metrics:
 
 | Error                              | Where                | Meaning                                                                                                                  |
 | ---------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -403,7 +403,16 @@ The waker reports structural failures through `onError`, and a few conditions ma
 
 Because the outbox rows themselves are never lost, every one of these degrades latency, not correctness: the relay's polling safety net keeps draining the outbox. CDC's default retention is 72 hours, so a relay that is down longer than that will see a retention overrun on restart.
 
-The package also exports `CdcNotEnabledError`, `CdcRetentionExceededError`, `WatermarkBelowMinLsnError`, `CdcCaptureJobStoppedError` and their base class `CdcRelayError`. As of this writing, the waker source does not throw or emit them (it uses the `MssqlCdc*` classes above), so do not rely on `instanceof CdcRetentionExceededError` to catch a retention overrun. Match on the names in the table.
+```ts
+import { MssqlCdcRetentionOverrunError, MssqlCdcStuckError } from "@eventferry/mssql-cdc-relay";
+
+const onError = (err: Error) => {
+  if (err instanceof MssqlCdcRetentionOverrunError) alert("CDC retention overrun", err.minLsnHex);
+  else if (err instanceof MssqlCdcStuckError) alert("CDC waker stuck", err.lastUnderlyingMessage);
+};
+```
+
+The package also exports `CdcNotEnabledError`, `CdcRetentionExceededError`, `WatermarkBelowMinLsnError`, `CdcCaptureJobStoppedError` and their base class `CdcRelayError`. Nothing throws them, so `instanceof` checks against them never match. They are deprecated and will be removed in the next major version. Use `MssqlCdcCaptureDisabledError` and `MssqlCdcRetentionOverrunError` instead. On releases before 2.1.0, the `MssqlCdc*` classes are not exported: match on `err.name` there.
 
 ---
 

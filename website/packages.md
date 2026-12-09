@@ -128,7 +128,7 @@ npm i @eventferry/mssql-cdc-relay @eventferry/mssql mssql
 - `MssqlCdcWaker` — a `Waker` that tails the outbox's CDC change table and fires the relay's claim loop on each new LSN.
 - `MssqlCdcRelay` — thin sugar over `new Relay({ store, publisher, waker })` that wires the CDC waker for you.
 - `createCdcEnablementSql` — idempotent DDL to enable CDC and create the watermark table.
-- LSN helpers (`compareLsn`, `lsnToHex`, `lsnFromHex`, `ZERO_LSN`) and typed errors (`CdcRelayError`, `CdcNotEnabledError`, `CdcRetentionExceededError`, `WatermarkBelowMinLsnError`, `CdcCaptureJobStoppedError`).
+- LSN helpers (`compareLsn`, `lsnToHex`, `lsnFromHex`, `ZERO_LSN`) and the typed errors the waker raises (`MssqlCdcRetentionOverrunError`, `MssqlCdcCaptureDisabledError`, `MssqlCdcWatermarkMissingError`, `MssqlCdcUnsupportedEngineError`, `MssqlCdcReadOnlyReplicaError`, `MssqlCdcStuckError`; exported since 2.1.0).
 
 **When NOT:** Azure SQL Database does not support this waker (see the [package README](https://github.com/SametGoktepe/eventferry/tree/main/packages/mssql-cdc-relay)). It also needs SQL Server Agent running. Use `MssqlServiceBrokerWaker` or plain polling there.
 

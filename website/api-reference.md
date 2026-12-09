@@ -148,6 +148,15 @@ import {
   ZERO_LSN,
   type Lsn,
 
+  // errors the waker raises (2.1.0+)
+  MssqlCdcRetentionOverrunError,
+  MssqlCdcCaptureDisabledError,
+  MssqlCdcWatermarkMissingError,
+  MssqlCdcUnsupportedEngineError,
+  MssqlCdcReadOnlyReplicaError,
+  MssqlCdcStuckError,
+
+  // deprecated: never thrown
   CdcRelayError,
   CdcNotEnabledError,
   CdcRetentionExceededError,

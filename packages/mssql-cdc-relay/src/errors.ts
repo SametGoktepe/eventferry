@@ -1,6 +1,10 @@
 /**
  * `@eventferry/mssql-cdc-relay` — error taxonomy.
  *
+ * DEPRECATED: nothing in this package throws these classes. `MssqlCdcWaker`
+ * raises the `MssqlCdc*` classes from `./waker.ts`, re-exported from the
+ * package root. Kept only so existing imports keep compiling.
+ *
  * The CDC waker observes four distinct structural failure modes that the
  * polling-only relay either cannot surface or surfaces only generically.
  * Each is modelled as a dedicated `CdcRelayError` subclass so operators
@@ -56,6 +60,8 @@
  * The `cause` field follows the standard `ErrorOptions` shape (Node 16.9+)
  * so underlying `mssql.RequestError` instances can be chained without
  * losing the SQL Server error number / state / line.
+ *
+ * @deprecated Never thrown: `MssqlCdcWaker` raises the `MssqlCdc*` error classes exported from this package, which do not share this base. Will be removed in the next major version.
  */
 export class CdcRelayError extends Error {
   override readonly name: string = "CdcRelayError";
@@ -89,6 +95,8 @@ export class CdcRelayError extends Error {
  * the polling core relay continues. Re-enable via `sp_cdc_enable_table`
  * (and `sp_cdc_enable_db` if necessary) and the waker resumes on the
  * next cycle without restart.
+ *
+ * @deprecated Never thrown: the waker reports a disabled capture instance as `MssqlCdcCaptureDisabledError`. Will be removed in the next major version.
  */
 export class CdcNotEnabledError extends CdcRelayError {
   override readonly name = "CdcNotEnabledError" as const;
@@ -130,6 +138,8 @@ export class CdcNotEnabledError extends CdcRelayError {
  * `[min_lsn, max_lsn]` in the same cycle, and surfaces this error via
  * `onError`. Rows in the genuinely missed range `(observed_lsn, min_lsn)`
  * are NOT re-fed; the polling relay backstops correctness.
+ *
+ * @deprecated Never thrown: the waker reports a retention overrun as `MssqlCdcRetentionOverrunError`. Will be removed in the next major version.
  */
 export class CdcRetentionExceededError extends CdcRelayError {
   override readonly name = "CdcRetentionExceededError" as const;
@@ -181,6 +191,8 @@ export class CdcRetentionExceededError extends CdcRelayError {
  * same operational problem (retention too short or poll interval too
  * long), but only the latter implies the wake-loss window may be
  * larger than `[observedLsn, minLsn]`.
+ *
+ * @deprecated Never thrown: the waker reports a watermark below `min_lsn` as `MssqlCdcRetentionOverrunError`. Will be removed in the next major version.
  */
 export class WatermarkBelowMinLsnError extends CdcRelayError {
   override readonly name = "WatermarkBelowMinLsnError" as const;
@@ -231,6 +243,8 @@ export class WatermarkBelowMinLsnError extends CdcRelayError {
  * or fix the SQL Agent job. The waker continues polling but will not
  * fire `onWake()` until `max_lsn` advances; the polling relay continues
  * to drain anything already written to the change tables.
+ *
+ * @deprecated Never thrown: the waker does not detect a stopped capture job. Will be removed in the next major version.
  */
 export class CdcCaptureJobStoppedError extends CdcRelayError {
   override readonly name = "CdcCaptureJobStoppedError" as const;
