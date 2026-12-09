@@ -37,7 +37,10 @@ jobs:
         uses: changesets/action@v1
         with:
           version: pnpm changeset version
-          publish: pnpm changeset publish
+          # A push right after a release can see npm still listing the old versions for a few
+          # minutes and re-publish them (E409). Retry once after the registry catches up; the
+          # retry skips versions that are now visible, and a real failure fails both attempts.
+          publish: pnpm release:publish
           commit: "chore: version packages"
           title: "chore: version packages"
         env:
