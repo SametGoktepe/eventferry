@@ -27,7 +27,7 @@
   <a href="#packages">Packages</a> ·
   <a href="#guides">Guides</a> ·
   <a href="#api-reference">API reference</a> ·
-  <a href="https://github.com/SametGoktepe/eventferry/wiki">Wiki</a> ·
+  <a href="https://sametgoktepe.github.io/eventferry/">Docs</a> ·
   <a href="./ROADMAP.md">Roadmap</a>
 </p>
 
@@ -956,7 +956,7 @@ MySQL stores.
 
 PostgreSQL, MySQL / MariaDB and SQL Server ship today. MongoDB is next, with CockroachDB,
 SQLite, Oracle and DynamoDB further out. See [ROADMAP.md](./ROADMAP.md) for the plan and
-per-database capability matrix, and the [Wiki](https://github.com/SametGoktepe/eventferry/wiki)
+per-database capability matrix, and the [docs site](https://sametgoktepe.github.io/eventferry/)
 for ops guides, recipes and troubleshooting.
 
 ## Development

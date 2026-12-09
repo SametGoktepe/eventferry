@@ -25,6 +25,8 @@ jobs:
         working-directory: website
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history, so each page's "Last updated" and sitemap lastmod are its real git date
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: website/package.json
@@ -53,3 +55,35 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # Tells Bing and the other IndexNow engines which pages changed, so they recrawl them soon.
+  # Best effort: an IndexNow outage must not fail the docs deploy.
+  indexnow:
+    if: github.event_name != 'pull_request'
+    needs: deploy
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Submit changed pages
+        env:
+          BEFORE: ${{ github.event.before }}
+          KEY: 000ca43d12d2627042016ef1078a0426 # public by design; served at website/public/<key>.txt
+          SITE: https://sametgoktepe.github.io/eventferry/
+        run: |
+          # A push submits the pages it changed; a manual run (no previous commit) submits every page.
+          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE" HEAD -- 'website/*.md')
+          else
+            files=$(ls website/*.md)
+          fi
+          urls=$(printf '%s\n' $files | sed -n 's#^website/\(.*\)\.md$#\1#p' | sed 's#^index$##' \
+            | jq -R --arg s "$SITE" '$s + .' | jq -sc .)
+          if [ "$urls" = "[]" ]; then echo "No page changed."; exit 0; fi
+          echo "Submitting: $urls"
+          jq -n --argjson u "$urls" --arg k "$KEY" --arg s "$SITE" \
+            '{host: "sametgoktepe.github.io", key: $k, keyLocation: ($s + $k + ".txt"), urlList: $u}' \
+            | curl -fsS -X POST https://api.indexnow.org/indexnow \
+                -H 'Content-Type: application/json; charset=utf-8' --data-binary @- -w 'IndexNow HTTP %{http_code}\n'

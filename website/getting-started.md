@@ -1,5 +1,5 @@
 ---
-title: "Getting started with eventferry"
+title: "Getting started: transactional outbox from Node.js to Kafka"
 description: "Install eventferry and run a transactional outbox from Node.js to Kafka on PostgreSQL, MySQL or SQL Server in three steps, with runnable code."
 ---
 
