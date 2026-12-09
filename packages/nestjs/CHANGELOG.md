@@ -1,5 +1,11 @@
 # @eventferry/nestjs
 
+## 0.1.1
+
+### Patch Changes
+
+- 3ad3e1d: Drop the unused `@nestjs/core` peer dependency. The module only imports `@nestjs/common`; every Nest app already installs `@nestjs/core`, so nothing changes for users. This also republishes the package from CI with npm provenance.
+
 ## 0.1.0
 
 ### Minor Changes
