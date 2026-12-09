@@ -46,12 +46,12 @@ Suggested order: awesome-ddd and infoslack/awesome-kafka now; awesome-nestjs at 
 **Entry:**
 
 ```markdown
-- [eventferry](https://github.com/SametGoktepe/eventferry) - Transactional outbox for publishing domain events from PostgreSQL, MySQL or SQL Server to Kafka, with strict per-aggregate ordering.
+- [eventferry](https://github.com/Eventferry/eventferry) - Transactional outbox for publishing domain events from PostgreSQL, MySQL or SQL Server to Kafka, with strict per-aggregate ordering.
 ```
 
 **PR title:** `Add eventferry (transactional outbox for Node.js / TypeScript)`
 
-**Commit body:** `https://github.com/SametGoktepe/eventferry`
+**Commit body:** `https://github.com/Eventferry/eventferry`
 
 ### infoslack/awesome-kafka
 
@@ -62,7 +62,7 @@ Suggested order: awesome-ddd and infoslack/awesome-kafka now; awesome-nestjs at 
 **Entry:**
 
 ```markdown
-- [eventferry](https://github.com/SametGoktepe/eventferry) - Transactional outbox for Node.js that relays events from PostgreSQL, MySQL or SQL Server to Kafka, with per-aggregate ordering, retries and a dead-letter topic.
+- [eventferry](https://github.com/Eventferry/eventferry) - Transactional outbox for Node.js that relays events from PostgreSQL, MySQL or SQL Server to Kafka, with per-aggregate ordering, retries and a dead-letter topic.
 ```
 
 ### semantalytics/awesome-kafka
@@ -81,7 +81,7 @@ Suggested order: awesome-ddd and infoslack/awesome-kafka now; awesome-nestjs at 
 **Entry:**
 
 ```markdown
-- [eventferry](https://github.com/SametGoktepe/eventferry) - Transactional outbox for Node.js and TypeScript that publishes events from PostgreSQL, MySQL or SQL Server to Kafka without Kafka Connect.
+- [eventferry](https://github.com/Eventferry/eventferry) - Transactional outbox for Node.js and TypeScript that publishes events from PostgreSQL, MySQL or SQL Server to Kafka without Kafka Connect.
 ```
 
 ---
@@ -104,7 +104,7 @@ Suggested order: awesome-ddd and infoslack/awesome-kafka now; awesome-nestjs at 
 **Entry:**
 
 ```markdown
-- [Eventferry](https://github.com/SametGoktepe/eventferry) - Transactional outbox for Node.js that relays events from PostgreSQL, MySQL or SQL Server to Kafka in per-aggregate order.
+- [Eventferry](https://github.com/Eventferry/eventferry) - Transactional outbox for Node.js that relays events from PostgreSQL, MySQL or SQL Server to Kafka in per-aggregate order.
 ```
 
 ---
@@ -125,7 +125,7 @@ Suggested order: awesome-ddd and infoslack/awesome-kafka now; awesome-nestjs at 
 **Entry:**
 
 ```markdown
-- ![](https://img.shields.io/github/stars/SametGoktepe/eventferry.svg?style=flat-square) [`@eventferry/nestjs`](https://github.com/SametGoktepe/eventferry/tree/main/packages/nestjs) - Transactional outbox module that relays events from PostgreSQL, MySQL or SQL Server to Kafka.
+- ![](https://img.shields.io/github/stars/Eventferry/eventferry.svg?style=flat-square) [`@eventferry/nestjs`](https://github.com/Eventferry/eventferry/tree/main/packages/nestjs) - Transactional outbox module that relays events from PostgreSQL, MySQL or SQL Server to Kafka.
 ```
 
 ### conduktor/awesome-kafka: needs 50+ stars or significant industry use
@@ -142,7 +142,7 @@ Suggested order: awesome-ddd and infoslack/awesome-kafka now; awesome-nestjs at 
 **Entry:**
 
 ```markdown
-- [eventferry](https://github.com/SametGoktepe/eventferry) - Node.js transactional outbox library that relays events from PostgreSQL, MySQL or SQL Server to Kafka without Kafka Connect, keeping per-aggregate order.
+- [eventferry](https://github.com/Eventferry/eventferry) - Node.js transactional outbox library that relays events from PostgreSQL, MySQL or SQL Server to Kafka without Kafka Connect, keeping per-aggregate order.
 ```
 
 ### dhamaniasad/awesome-postgres: needs recognized adoption and production use
@@ -161,7 +161,7 @@ Suggested order: awesome-ddd and infoslack/awesome-kafka now; awesome-nestjs at 
 **Entry:**
 
 ```markdown
-* [eventferry](https://github.com/SametGoktepe/eventferry) - Transactional outbox for Node.js that relays events from a Postgres table to Kafka using SKIP LOCKED polling, LISTEN/NOTIFY or logical replication.
+* [eventferry](https://github.com/Eventferry/eventferry) - Transactional outbox for Node.js that relays events from a Postgres table to Kafka using SKIP LOCKED polling, LISTEN/NOTIFY or logical replication.
 ```
 
 ### sindresorhus/awesome-nodejs: needs ≥ 100 stars, and is likely out of scope
@@ -180,7 +180,7 @@ Suggested order: awesome-ddd and infoslack/awesome-kafka now; awesome-nestjs at 
 **Entry:**
 
 ```markdown
-	- [eventferry](https://github.com/SametGoktepe/eventferry) - Transactional outbox that relays events from PostgreSQL, MySQL and SQL Server to Kafka.
+	- [eventferry](https://github.com/Eventferry/eventferry) - Transactional outbox that relays events from PostgreSQL, MySQL and SQL Server to Kafka.
 ```
 
 (The Database section nests entries under sub-bullets with a tab, as above.)

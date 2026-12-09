@@ -3,8 +3,8 @@ import { join, resolve } from "node:path";
 import { defineConfig, type HeadConfig, type PageData } from "vitepress";
 
 const BASE = "/eventferry/";
-const SITE_URL = `https://sametgoktepe.github.io${BASE}`;
-const REPO_URL = "https://github.com/SametGoktepe/eventferry";
+const SITE_URL = `https://eventferry.github.io${BASE}`;
+const REPO_URL = "https://github.com/Eventferry/eventferry";
 const DESCRIPTION =
   "Transactional outbox for Node.js and TypeScript: write data and events in one database transaction and relay them to Kafka or Redpanda.";
 

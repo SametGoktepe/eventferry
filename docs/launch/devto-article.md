@@ -3,7 +3,7 @@ title: Transactional outbox in Node.js without Debezium
 published: false
 description: The dual-write problem, the outbox pattern, and how to run it from a Node.js process with eventferry, with no Kafka Connect cluster.
 tags: node, typescript, kafka, postgres
-cover_image: [PLACEHOLDER: cover image URL, e.g. https://sametgoktepe.github.io/eventferry/og-image.png]
+cover_image: [PLACEHOLDER: cover image URL, e.g. https://eventferry.github.io/eventferry/og-image.png]
 canonical_url: [PLACEHOLDER: remove this line, or set it if you publish on your own blog first]
 ---
 
@@ -26,7 +26,7 @@ await producer.send({ topic: "orders.created", messages: [{ key: id, value: JSON
 
 It works in every test. Then one day the process is killed between those two lines: a deploy, an OOM, a broker that is down for an hour. The order is in the database, and nobody downstream ever hears about it. Shipping doesn't ship, billing doesn't bill, and nothing logs an error, because nothing failed. The event just never existed.
 
-This post walks through why that happens, the pattern that fixes it (the transactional outbox), and how to run that pattern from a plain Node.js process. I'll use [eventferry](https://github.com/SametGoktepe/eventferry), an MIT library I wrote for this, but the first half applies whatever you end up using.
+This post walks through why that happens, the pattern that fixes it (the transactional outbox), and how to run that pattern from a plain Node.js process. I'll use [eventferry](https://github.com/Eventferry/eventferry), an MIT library I wrote for this, but the first half applies whatever you end up using.
 
 ## The dual-write problem
 
@@ -123,7 +123,7 @@ process.on("SIGTERM", () => void relay.stop());
 
 If the `INSERT` fails or you `ROLLBACK`, the outbox row disappears with it. If the `COMMIT` succeeds, the event is durable in the database: whatever happens to the relay next, it is published at least once, or dead-lettered if it can never be published.
 
-If you'd rather run it than read it, [`examples/postgres-kafka`](https://github.com/SametGoktepe/eventferry/tree/main/examples/postgres-kafka) starts Postgres and Redpanda with Docker: `docker compose up -d --wait && npm install && npm start` (needs Docker and Node.js 18+).
+If you'd rather run it than read it, [`examples/postgres-kafka`](https://github.com/Eventferry/eventferry/tree/main/examples/postgres-kafka) starts Postgres and Redpanda with Docker: `docker compose up -d --wait && npm install && npm start` (needs Docker and Node.js 18+).
 
 If you use an ORM (Prisma, TypeORM, Drizzle, Kysely, Knex), pass the driver-level transaction handle it uses to `store.enqueue`, and the event commits with your ORM's writes.
 
@@ -160,7 +160,7 @@ const relay = new Relay({
 });
 ```
 
-MySQL has a binlog streaming relay, and SQL Server has Service Broker and CDC wakers. The docs have a guide per database: [PostgreSQL](https://sametgoktepe.github.io/eventferry/postgres-to-kafka), [MySQL](https://sametgoktepe.github.io/eventferry/mysql-binlog-to-kafka) and [SQL Server](https://sametgoktepe.github.io/eventferry/sql-server-cdc-to-kafka).
+MySQL has a binlog streaming relay, and SQL Server has Service Broker and CDC wakers. The docs have a guide per database: [PostgreSQL](https://eventferry.github.io/eventferry/postgres-to-kafka), [MySQL](https://eventferry.github.io/eventferry/mysql-binlog-to-kafka) and [SQL Server](https://eventferry.github.io/eventferry/sql-server-cdc-to-kafka).
 
 ### Typed events
 
@@ -216,15 +216,15 @@ Just as important:
 - **The events never leave the process.** An in-process event emitter is enough.
 - **You need exactly-once processing end to end.** No publisher can give you that; it takes idempotent consumers, whatever you publish with.
 - **Debezium already does this job for you.** Don't run two systems for the same path.
-- **Your database isn't PostgreSQL, MySQL / MariaDB or SQL Server.** MongoDB is next on the [roadmap](https://github.com/SametGoktepe/eventferry/blob/main/ROADMAP.md) but doesn't ship yet.
+- **Your database isn't PostgreSQL, MySQL / MariaDB or SQL Server.** MongoDB is next on the [roadmap](https://github.com/Eventferry/eventferry/blob/main/ROADMAP.md) but doesn't ship yet.
 - **Your broker isn't Kafka or Redpanda.** The publisher is Kafka-protocol only.
 
 ## Wrapping up
 
 The outbox pattern is small: one extra `INSERT` in your transaction and a process that drains a table. The work is in the edges: claiming under concurrency, ordering, crash recovery, retries and dead letters. Whether you use eventferry, Debezium or your own code, those are the questions to ask of it.
 
-- Docs: https://sametgoktepe.github.io/eventferry/
-- Repo: https://github.com/SametGoktepe/eventferry
-- Comparison with Debezium and other options: https://sametgoktepe.github.io/eventferry/eventferry-vs-debezium
+- Docs: https://eventferry.github.io/eventferry/
+- Repo: https://github.com/Eventferry/eventferry
+- Comparison with Debezium and other options: https://eventferry.github.io/eventferry/eventferry-vs-debezium
 
 It's a young project, and I'd love feedback, especially from anyone who has run an outbox in production: [PLACEHOLDER: one sentence on what feedback you want most, e.g. "what did yours get wrong first?"].

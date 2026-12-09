@@ -8,7 +8,7 @@ description: "Install eventferry and run a transactional outbox from Node.js to 
 A working transactional outbox in three steps: create the table, enqueue inside your transaction, run a relay. This page shows PostgreSQL first, then MySQL / MariaDB and SQL Server.
 
 > [!TIP]
-> **Try it in two minutes.** [`examples/postgres-kafka`](https://github.com/SametGoktepe/eventferry/tree/main/examples/postgres-kafka) runs this end to end with Docker (Postgres + Redpanda): `docker compose up -d --wait && npm install && npm start`. You need Docker and Node.js 18+.
+> **Try it in two minutes.** [`examples/postgres-kafka`](https://github.com/Eventferry/eventferry/tree/main/examples/postgres-kafka) runs this end to end with Docker (Postgres + Redpanda): `docker compose up -d --wait && npm install && npm start`. You need Docker and Node.js 18+.
 
 ---
 

@@ -73,8 +73,8 @@ It runs inside your service or as a small worker: no Kafka Connect, no JVM. Work
 
 **What it doesn't do:** it's at-least-once (consumers should dedupe on the `message-id` header), it only publishes to Kafka / Redpanda, and it doesn't support MongoDB yet.
 
-Repo (has a Docker example: Postgres + Redpanda): https://github.com/SametGoktepe/eventferry
-Docs: https://sametgoktepe.github.io/eventferry/
+Repo (has a Docker example: Postgres + Redpanda): https://github.com/Eventferry/eventferry
+Docs: https://eventferry.github.io/eventferry/
 
 If you've built an outbox before, I'd especially like to hear what yours got wrong first.
 ````
@@ -143,8 +143,8 @@ Other typing choices you might have opinions on:
 
 Limits: it publishes to Kafka / Redpanda only, from PostgreSQL, MySQL / MariaDB or SQL Server, and delivery is at-least-once.
 
-Repo: https://github.com/SametGoktepe/eventferry
-Type-safe events guide: https://sametgoktepe.github.io/eventferry/type-safe-events
+Repo: https://github.com/Eventferry/eventferry
+Type-safe events guide: https://eventferry.github.io/eventferry/type-safe-events
 
 Feedback on the API types is very welcome, especially anything that makes inference worse in your editor.
 ````
@@ -174,9 +174,9 @@ I built eventferry, an MIT transactional outbox library for Node.js / TypeScript
 
 **What it isn't.** It's at-least-once end to end: a crash between broker ack and marking the row done republishes it, even with the transactional producer, so consumers dedupe on the `message-id` header. It's a publisher, not a consumer framework.
 
-Repo: https://github.com/SametGoktepe/eventferry
-Kafka publisher docs: https://sametgoktepe.github.io/eventferry/kafka-publisher
-EOS notes: https://sametgoktepe.github.io/eventferry/transactions-and-eos
+Repo: https://github.com/Eventferry/eventferry
+Kafka publisher docs: https://eventferry.github.io/eventferry/kafka-publisher
+EOS notes: https://eventferry.github.io/eventferry/transactions-and-eos
 
 Specific questions: is the `errorKind` split the one you'd choose? And for people running outboxes at scale: is per-aggregate ordering at claim time enough, or do you also enforce it consumer-side?
 ````

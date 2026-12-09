@@ -71,7 +71,7 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
           KEY: 000ca43d12d2627042016ef1078a0426 # public by design; served at website/public/<key>.txt
-          SITE: https://sametgoktepe.github.io/eventferry/
+          SITE: https://eventferry.github.io/eventferry/
         run: |
           # A push submits the pages it changed; a manual run (no previous commit) submits every page.
           if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
@@ -84,6 +84,6 @@ jobs:
           if [ "$urls" = "[]" ]; then echo "No page changed."; exit 0; fi
           echo "Submitting: $urls"
           jq -n --argjson u "$urls" --arg k "$KEY" --arg s "$SITE" \
-            '{host: "sametgoktepe.github.io", key: $k, keyLocation: ($s + $k + ".txt"), urlList: $u}' \
+            '{host: "eventferry.github.io", key: $k, keyLocation: ($s + $k + ".txt"), urlList: $u}' \
             | curl -fsS -X POST https://api.indexnow.org/indexnow \
                 -H 'Content-Type: application/json; charset=utf-8' --data-binary @- -w 'IndexNow HTTP %{http_code}\n'

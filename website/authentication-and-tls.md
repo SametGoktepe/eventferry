@@ -200,7 +200,7 @@ new KafkaPublisher({
 
 ## SASL/GSSAPI (Kerberos)
 
-Not currently supported: `SaslConfig` covers `plain`, `scram-sha-256`, `scram-sha-512` and `oauthbearer` only. If you need Kerberos, open an issue on the [GitHub repository](https://github.com/SametGoktepe/eventferry/issues) with your deployment shape.
+Not currently supported: `SaslConfig` covers `plain`, `scram-sha-256`, `scram-sha-512` and `oauthbearer` only. If you need Kerberos, open an issue on the [GitHub repository](https://github.com/Eventferry/eventferry/issues) with your deployment shape.
 
 ---
 

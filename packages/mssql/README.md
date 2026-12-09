@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@eventferry/mssql.svg)](https://www.npmjs.com/package/@eventferry/mssql)
 
-SQL Server (Azure SQL DB / Managed Instance / on-prem) outbox store for [@eventferry](https://github.com/SametGoktepe/eventferry).
+SQL Server (Azure SQL DB / Managed Instance / on-prem) outbox store for [@eventferry](https://github.com/Eventferry/eventferry).
 
 Provides:
 
@@ -473,7 +473,7 @@ retention configurations every team writes first.
 crosses it, so actual deletion may exceed `maxRows` by up to `batchSize - 1`
 (parity with the Postgres and MySQL adapters).
 
-📖 **Full documentation:** [github.com/SametGoktepe/eventferry](https://github.com/SametGoktepe/eventferry#readme)
+📖 **Full documentation:** [github.com/Eventferry/eventferry](https://github.com/Eventferry/eventferry#readme)
 
 ## License
 

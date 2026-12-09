@@ -124,7 +124,7 @@ Each delay is then randomized by jitter, so the real wait is somewhere between z
 
 ## How errors are classified
 
-`KafkaPublisher` classifies errors inside its two drivers: one maps `kafkajs` errors (by error name, protocol `type` and `code`), the other maps `@confluentinc/kafka-javascript` / librdkafka error codes. The tables live in `packages/kafka/src/kafkajs-classifier.ts` and `packages/kafka/src/confluent-classifier.ts` in the [repository](https://github.com/SametGoktepe/eventferry/tree/main/packages/kafka). Unknown errors fall back to `retriable`.
+`KafkaPublisher` classifies errors inside its two drivers: one maps `kafkajs` errors (by error name, protocol `type` and `code`), the other maps `@confluentinc/kafka-javascript` / librdkafka error codes. The tables live in `packages/kafka/src/kafkajs-classifier.ts` and `packages/kafka/src/confluent-classifier.ts` in the [repository](https://github.com/Eventferry/eventferry/tree/main/packages/kafka). Unknown errors fall back to `retriable`.
 
 A custom `Publisher` sets `errorKind` on its `PublishResult` directly. Leaving it unset means `retriable`, which is the safe default; opt into other kinds only for errors you have classified.
 

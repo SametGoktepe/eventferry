@@ -29,7 +29,7 @@ npm i @vlasky/zongji
 
 ## Why MySQL 8.0.1+ / MariaDB 10.6+
 
-The claim query uses `SELECT ... FOR UPDATE SKIP LOCKED`, available from MySQL 8.0.1 and MariaDB 10.6. On older engines the batched claim would serialize concurrent relays on the same rows, which defeats running more than one. The [`@eventferry/mysql` README](https://github.com/SametGoktepe/eventferry/tree/main/packages/mysql#running-on-an-older-engine) documents a claim-token workaround for MySQL 5.7 and older MariaDB. It is not bundled and not covered by the package's test suite, so integration-test it against your engine if you use it.
+The claim query uses `SELECT ... FOR UPDATE SKIP LOCKED`, available from MySQL 8.0.1 and MariaDB 10.6. On older engines the batched claim would serialize concurrent relays on the same rows, which defeats running more than one. The [`@eventferry/mysql` README](https://github.com/Eventferry/eventferry/tree/main/packages/mysql#running-on-an-older-engine) documents a claim-token workaround for MySQL 5.7 and older MariaDB. It is not bundled and not covered by the package's test suite, so integration-test it against your engine if you use it.
 
 ---
 

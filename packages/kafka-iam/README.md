@@ -70,7 +70,7 @@ createMskIamSasl({
 
 The helper does not dynamically import `aws-msk-iam-sasl-signer-js` when a `signer` is supplied.
 
-📖 **Full documentation:** [github.com/SametGoktepe/eventferry](https://github.com/SametGoktepe/eventferry#readme)
+📖 **Full documentation:** [github.com/Eventferry/eventferry](https://github.com/Eventferry/eventferry#readme)
 
 ## License
 

@@ -4,7 +4,7 @@
 
 **NestJS module for the transactional outbox pattern.** Write an event in the same database
 transaction as your data, and let a relay publish it to Kafka or Redpanda. `EventferryModule`
-wires an [eventferry](https://github.com/SametGoktepe/eventferry) store, a typed registry and a
+wires an [eventferry](https://github.com/Eventferry/eventferry) store, a typed registry and a
 `Relay` into your app:
 
 - `OutboxService`: an injectable, typed `enqueue` that validates the payload and inserts it with
@@ -215,7 +215,7 @@ constructor(private readonly outbox: OutboxService<typeof registry, sql.Transact
 await this.outbox.enqueue(tx, "orders.created", { aggregateId, payload });
 ```
 
-📖 **Full documentation:** [github.com/SametGoktepe/eventferry](https://github.com/SametGoktepe/eventferry#readme)
+📖 **Full documentation:** [github.com/Eventferry/eventferry](https://github.com/Eventferry/eventferry#readme)
 
 ## License
 

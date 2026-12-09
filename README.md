@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SametGoktepe/eventferry/actions/workflows/ci.yml"><img src="https://github.com/SametGoktepe/eventferry/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://github.com/Eventferry/eventferry/actions/workflows/ci.yml"><img src="https://github.com/Eventferry/eventferry/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="https://www.npmjs.com/package/@eventferry/core"><img src="https://img.shields.io/npm/v/@eventferry/core.svg" alt="npm version"></a>
   <a href="https://www.npmjs.com/package/@eventferry/core"><img src="https://img.shields.io/npm/dm/@eventferry/core.svg" alt="npm downloads"></a>
   <img src="https://img.shields.io/badge/core%20deps-0-brightgreen.svg" alt="zero core dependencies">
@@ -27,7 +27,7 @@
   <a href="#packages">Packages</a> ·
   <a href="#guides">Guides</a> ·
   <a href="#api-reference">API reference</a> ·
-  <a href="https://sametgoktepe.github.io/eventferry/">Docs</a> ·
+  <a href="https://eventferry.github.io/eventferry/">Docs</a> ·
   <a href="./ROADMAP.md">Roadmap</a>
 </p>
 
@@ -956,7 +956,7 @@ MySQL stores.
 
 PostgreSQL, MySQL / MariaDB and SQL Server ship today. MongoDB is next, with CockroachDB,
 SQLite, Oracle and DynamoDB further out. See [ROADMAP.md](./ROADMAP.md) for the plan and
-per-database capability matrix, and the [docs site](https://sametgoktepe.github.io/eventferry/)
+per-database capability matrix, and the [docs site](https://eventferry.github.io/eventferry/)
 for ops guides, recipes and troubleshooting.
 
 ## Development

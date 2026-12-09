@@ -318,7 +318,7 @@ const relay = new Relay({ store, publisher, waker });
 await relay.start();
 ```
 
-On shutdown, call `relay.stop()` then `waker.stop()`, and close both pools. Full details are in the [package README](https://github.com/SametGoktepe/eventferry/tree/main/packages/mssql).
+On shutdown, call `relay.stop()` then `waker.stop()`, and close both pools. Full details are in the [package README](https://github.com/Eventferry/eventferry/tree/main/packages/mssql).
 
 ---
 

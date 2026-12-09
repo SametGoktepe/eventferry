@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@eventferry/schema-registry.svg)](https://www.npmjs.com/package/@eventferry/schema-registry)
 
-Confluent **Schema Registry serializer** for [eventferry](https://github.com/SametGoktepe/eventferry) —
+Confluent **Schema Registry serializer** for [eventferry](https://github.com/Eventferry/eventferry) —
 encode outbox payloads as **Avro / Protobuf / JSON Schema** in the Confluent wire
 format instead of plain JSON. It's a drop-in `Serializer` for the relay.
 
@@ -123,7 +123,7 @@ new SchemaRegistrySerializer({
 
 With `autoRegister: false`, the serializer ALWAYS resolves by `getLatestSchemaId` on the computed subject — locally supplied `schemas` / `keySchemas` bytes are ignored. Matches the Confluent client's `auto.register.schemas=false`.
 
-📖 **Full documentation:** [github.com/SametGoktepe/eventferry](https://github.com/SametGoktepe/eventferry#readme)
+📖 **Full documentation:** [github.com/Eventferry/eventferry](https://github.com/Eventferry/eventferry#readme)
 
 ## License
 
