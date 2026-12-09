@@ -113,8 +113,21 @@ describe("MssqlStore against real SQL Server 2022", () => {
       store.claimBatch(10),
     ]);
 
-    const allIds = claimers.flat().map((r) => r.id);
-    // Total claimed across all four callers must equal 20 (no missed rows).
+    const concurrentIds = claimers.flat().map((r) => r.id);
+    expect(concurrentIds.length).toBeGreaterThan(0);
+
+    // READPAST skips every row a sibling claimer holds a lock on, including
+    // rows its scan locked but did not claim, so one concurrent round can come
+    // back short (CI has seen 10 of 20). Skipped rows are not lost: draining
+    // with sequential claims must pick up exactly the rest.
+    let drainedIds: typeof concurrentIds = [];
+    for (let round = 0; round < 5; round += 1) {
+      const batch = await store.claimBatch(10);
+      if (batch.length === 0) break;
+      drainedIds = [...drainedIds, ...batch.map((r) => r.id)];
+    }
+
+    const allIds = [...concurrentIds, ...drainedIds];
     expect(allIds).toHaveLength(20);
     // No id may appear twice — the READPAST + UPDLOCK + ROWLOCK hint set
     // is what guarantees this. If a row ever shows up twice here, the
