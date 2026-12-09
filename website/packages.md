@@ -1,5 +1,5 @@
 ---
-title: eventferry packages
+title: "Packages: PostgreSQL, MySQL, SQL Server and Kafka adapters"
 description: "Guide to the nine eventferry packages for a Node.js transactional outbox: core, Postgres, MySQL, SQL Server, CDC relay, Kafka, MSK IAM, Schema Registry."
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: API reference
+title: "API reference: outbox store, relay and Kafka publisher"
 description: API reference for the eventferry transactional outbox packages - public exports of core, Postgres, MySQL, SQL Server, Kafka, Schema Registry and MSK IAM.
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: Troubleshooting
+title: "Troubleshooting the outbox relay and Kafka publisher"
 description: "Troubleshooting the eventferry transactional outbox: growing depth, reclaimed rows, DLQ floods, producer fencing, connect failures and validation errors."
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: Migrations and upgrades
+title: "Outbox table migrations and upgrades"
 description: How to create, rename and extend the eventferry outbox table, re-run the idempotent migration SQL, and upgrade @eventferry packages with independent SemVer.
 ---
 

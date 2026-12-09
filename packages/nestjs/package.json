@@ -49,7 +49,7 @@
     "url": "git+https://github.com/SametGoktepe/eventferry.git",
     "directory": "packages/nestjs"
   },
-  "homepage": "https://github.com/SametGoktepe/eventferry/tree/main/packages/nestjs#readme",
+  "homepage": "https://sametgoktepe.github.io/eventferry/",
   "bugs": "https://github.com/SametGoktepe/eventferry/issues",
   "engines": {
     "node": ">=18"
