@@ -3,19 +3,8 @@ title: Transactional outbox in Node.js without Debezium
 published: false
 description: The dual-write problem, the outbox pattern, and how to run it from a Node.js process with eventferry, with no Kafka Connect cluster.
 tags: node, typescript, kafka, postgres
-cover_image: [PLACEHOLDER: cover image URL, e.g. https://eventferry.github.io/eventferry/og-image.png]
-canonical_url: [PLACEHOLDER: remove this line, or set it if you publish on your own blog first]
+cover_image: https://eventferry.github.io/eventferry/og-image.png
 ---
-
-<!--
-Draft for dev.to / Hashnode. Not posted. Before publishing:
-- [ ] Replace every [PLACEHOLDER] in this file (front matter included).
-- [ ] dev.to front matter: keep `published: false` until you have proofread the rendered preview.
-- [ ] Hashnode: paste the body without the front matter and set the same tags. If you post on both,
-      set one as canonical (canonical_url) so search engines don't split the ranking.
-- [ ] Every claim below comes from README.md, ROADMAP.md or website/*.md. If you add numbers
-      (latency, throughput, users), they must come from a measurement you ran.
--->
 
 Here is a bug that a lot of Node.js services ship with:
 
@@ -227,4 +216,4 @@ The outbox pattern is small: one extra `INSERT` in your transaction and a proces
 - Repo: https://github.com/Eventferry/eventferry
 - Comparison with Debezium and other options: https://eventferry.github.io/eventferry/eventferry-vs-debezium
 
-It's a young project, and I'd love feedback, especially from anyone who has run an outbox in production: [PLACEHOLDER: one sentence on what feedback you want most, e.g. "what did yours get wrong first?"].
+It's a young project, and I'd love feedback, especially from anyone who has run an outbox in production. What did your first version get wrong, and what would stop you from using a library for it instead?
