@@ -1,6 +1,6 @@
 ---
 title: eventferry vs Debezium vs other outbox libraries
-description: "Compare eventferry with Debezium, pg-boss, BullMQ, a hand-rolled outbox and publish-after-commit, and see when each fits a Node.js service."
+description: "Compare eventferry with Debezium, pg-transactional-outbox, pg-boss, BullMQ, a hand-rolled outbox and publish-after-commit, and see when each fits a Node.js service."
 ---
 
 # eventferry vs Debezium vs other outbox libraries
@@ -12,6 +12,7 @@ There are several reasonable ways to get events from your database to Kafka. Thi
 | Alternative | What it is | When eventferry fits better |
 | --- | --- | --- |
 | **Debezium / Kafka Connect** | JVM-based change data capture (CDC) that tails the database log. | You want a Node.js library rather than a Connect cluster, and domain events from a typed registry rather than raw row changes. eventferry can still stream from the Postgres WAL or MySQL binlog. |
+| **pg-transactional-outbox** | Outbox and inbox library for PostgreSQL; you write the publisher. | You publish to Kafka or Redpanda, run MySQL or SQL Server, or want the Kafka publisher, DLQ and Schema Registry included. |
 | **pg-boss / BullMQ** | Job queues on Postgres or Redis. | They run jobs; they don't publish to Kafka atomically with your business transaction. |
 | **A hand-rolled outbox** | Your own table plus a polling worker. | You skip writing the parts that are easy to get wrong: concurrent claims, per-aggregate ordering, crash recovery, backoff, DLQ, Schema Registry, CDC. |
 | **Publish after `COMMIT`** | `await db.commit(); await kafka.send()` | This is the dual-write problem itself: a crash between the two calls loses the event. |
@@ -47,6 +48,22 @@ Most outbox libraries lock you to one Kafka client, only poll, and skip ordering
 | Serialization | JSON or Schema Registry (Avro / Protobuf / JSON Schema) | JSON |
 | Tracing | W3C / OpenTelemetry from producer to consumer | none |
 | Footprint | zero-dependency core, pluggable storage and broker | varies |
+
+## eventferry vs pg-transactional-outbox
+
+[pg-transactional-outbox](https://github.com/Zehelein/pg-transactional-outbox) is an established Node.js library for the outbox **and the inbox** pattern on PostgreSQL. It is broker-agnostic: you write the publisher (its example uses RabbitMQ), and it reads the outbox with a polling listener or a logical replication listener.
+
+| | pg-transactional-outbox | eventferry |
+| --- | --- | --- |
+| Databases | PostgreSQL | PostgreSQL, MySQL / MariaDB, SQL Server |
+| Broker | any; you write the publisher | Kafka / Redpanda; publisher included |
+| Patterns | outbox and inbox | outbox only |
+| Reading the table | polling, or logical replication | polling, plus `LISTEN/NOTIFY`, WAL or binlog streaming, Service Broker or CDC wakers |
+| Ordering | replication listener: commit order by default, or per-segment or parallel controllers; one instance per slot | strict per aggregate across polling relays and retries |
+| Failures | max attempts and poisonous-message protection; messages marked abandoned | typed `errorKind`, backoff with jitter, DLQ topic |
+| Kafka features | none built in | EOS producer, Schema Registry, MSK IAM, trace headers |
+
+Pick pg-transactional-outbox when you also want an inbox on the consuming side, your broker isn't Kafka, or you're on PostgreSQL only and prefer the more widely used package. Pick eventferry when you publish to Kafka or Redpanda, run MySQL or SQL Server, or want strict per-aggregate ordering with several relays on one table.
 
 ## eventferry vs pg-boss and BullMQ
 
