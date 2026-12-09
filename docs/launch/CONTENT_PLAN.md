@@ -32,24 +32,29 @@ The most-used Node.js outbox package, `pg-transactional-outbox` (PostgreSQL only
 - [x] Every wiki page redirects to its docs page
 - [x] All packages publish from CI with npm provenance
 - [x] Launch drafts in this folder (#89)
+- [x] Repository moved to the Eventferry organization: URLs and wiki updated, npm packages republished with the new links (#97, #99)
 
 ## Setup only the maintainer can do
 
 These need the maintainer's own accounts.
 
-- [ ] **Google Search Console.**
-  - Add a URL-prefix property for `https://eventferry.github.io/eventferry/` and choose HTML-tag verification.
-  - Add the tag's `content` value to `head` in `website/.vitepress/config.mts`.
-  - Submit `sitemap.xml`.
-- [ ] **Bing Webmaster Tools.** Import the site from Search Console and submit the sitemap. Its AI Performance report shows citations in Copilot and Bing answers.
-- [ ] **Context7.** Submit the repository at https://context7.com/add-library so coding agents (Cursor, Claude Code, Copilot) can index the docs.
+- [x] **Google Search Console.** Done on 2026-12-09.
+  - URL-prefix property `https://eventferry.github.io/eventferry/`, verified with an HTML file in `website/public/` (#101).
+  - Sitemap submitted, and indexing requested for the home page. Right after submitting, the sitemap read "Couldn't fetch", before Google's first fetch. Check that it turns to "Success".
+  - A second property with a wrong URL, `https://eventferry.eventferry.io/`, can be deleted.
+- [x] **Bing Webmaster Tools.** Imported from Search Console on 2026-12-09. Bing read the sitemap at once and found 26 URLs. Its AI Performance report shows citations in Copilot and Bing answers.
+- [x] **Context7.** Library `/eventferry/eventferry` is indexed: 950 snippets, with the `context7.json` rules shown first. Trust score 2.6 on 2026-12-09.
+- [ ] **Context7 Ask.** Installed on the docs site (#102, #103): the verification tag, a hidden note for agents, and a Search section in `llms.txt`, `llms-full.txt` and every `.md` page. `github.io` is a shared host, so Context7 support has to verify the site by hand. Requested on 2026-12-09; waiting for their answer.
 - [ ] **Brave Search.** Check that it lists the docs site. Claude's web search is reported to use Brave.
 
 ## Launch week
 
 Each item has a draft. Fill in every `[PLACEHOLDER]` first, and re-read each community's rules before posting, because rules change.
 
-- [ ] **dev.to or Hashnode article.** Draft: [devto-article.md](devto-article.md).
+- [x] **dev.to article.** Posted on 2026-12-09: https://dev.to/sametgoktepe/transactional-outbox-in-nodejs-without-debezium-42c3.
+  - The body is [devto-article.md](devto-article.md) as is. Tags: node, typescript, kafka, postgres. Marked as AI-assisted.
+  - dev.to built the summary from the first lines, because its editor has no description field.
+  - Answer comments as the author.
 - [ ] **Show HN.** Draft: [show-hn.md](show-hn.md). Post when you can answer comments for the first several hours.
 - [ ] **Reddit: r/node, r/typescript, r/apachekafka.** Draft: [reddit.md](reddit.md). The subreddit rules in it were not verified; check them first. Space the posts a few days apart.
 - [ ] **Awesome lists that are ready now:** heynickc/awesome-ddd and infoslack/awesome-kafka. Entries and rules: [awesome-lists.md](awesome-lists.md).
