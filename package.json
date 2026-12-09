@@ -14,7 +14,8 @@
     "clean": "pnpm -r exec rm -rf dist node_modules .turbo",
     "changeset": "changeset",
     "version": "changeset version",
-    "release": "pnpm build && changeset publish"
+    "release": "pnpm build && changeset publish",
+    "release:publish": "changeset publish || (sleep 180 && changeset publish)"
   },
   "devDependencies": {
     "@changesets/cli": "^2.31.1",
