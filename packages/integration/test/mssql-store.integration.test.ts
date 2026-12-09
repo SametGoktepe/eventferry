@@ -61,45 +61,9 @@ describe("MssqlStore against real SQL Server 2022", () => {
     }
   }
 
-  it("enqueues inside a transaction and claims the row", async () => {
-    const table = await freshTable();
-    await enqueue(table, "a1", { x: 1 });
-
-    const store = new MssqlStore({ pool, table });
-    const claimed = await store.claimBatch(10);
-
-    expect(claimed).toHaveLength(1);
-    expect(claimed[0]?.aggregateId).toBe("a1");
-    expect(claimed[0]?.payload).toEqual({ x: 1 });
-    expect(claimed[0]?.status).toBe("processing");
-  });
-
-  it("a rolled-back transaction enqueues nothing", async () => {
-    const table = await freshTable();
-    const store = new MssqlStore({ pool, table });
-    const tx = new mssql.Transaction(pool);
-    await tx.begin();
-    try {
-      await store.enqueue(tx, {
-        topic: "t",
-        aggregateType: "order",
-        aggregateId: "a1",
-        payload: {},
-      });
-      await tx.rollback();
-    } catch (err) {
-      // If enqueue itself threw, the tx may already be aborted. Still try
-      // to clean up — rollback on an already-aborted tx is a no-op-ish
-      // ENOTBEGUN, swallow it.
-      try {
-        await tx.rollback();
-      } catch {
-        /* noop */
-      }
-      throw err;
-    }
-    expect(await store.claimBatch(10)).toHaveLength(0);
-  });
+  // Enqueue/claim, rollback, head-of-aggregate ordering, dead-is-terminal
+  // and purgeDone's done-only sweep are covered by the shared conformance
+  // kit (mssql-conformance.integration.test.ts).
 
   it("claimBatch + markDone happy path across multiple aggregates", async () => {
     const table = await freshTable();
@@ -131,32 +95,6 @@ describe("MssqlStore against real SQL Server 2022", () => {
     for (const row of rows) {
       expect(row.status).toBe(2);
     }
-  });
-
-  it("enforces strict head-of-aggregate ordering", async () => {
-    const table = await freshTable();
-    await enqueue(table, "agg", { n: 1 });
-    await enqueue(table, "agg", { n: 2 });
-    await enqueue(table, "agg", { n: 3 });
-
-    const store = new MssqlStore({ pool, table });
-    const first = await store.claimBatch(10);
-    expect(first).toHaveLength(1); // only the head, NEVER all three
-    expect(first[0]?.payload).toEqual({ n: 1 });
-
-    // Successor is blocked by the NOT EXISTS head-of-aggregate guard
-    // until the head is acked.
-    expect(await store.claimBatch(10)).toHaveLength(0);
-
-    await store.markDone([first[0]!.id]);
-    const second = await store.claimBatch(10);
-    expect(second).toHaveLength(1);
-    expect(second[0]?.payload).toEqual({ n: 2 });
-
-    await store.markDone([second[0]!.id]);
-    const third = await store.claimBatch(10);
-    expect(third).toHaveLength(1);
-    expect(third[0]?.payload).toEqual({ n: 3 });
   });
 
   it("concurrent claimers never double-claim (READPAST + UPDLOCK SKIP semantics)", async () => {
@@ -237,39 +175,6 @@ describe("MssqlStore against real SQL Server 2022", () => {
     expect(second[0]?.attempts).toBe(1);
   });
 
-  it("markFailed with status=dead is terminal — reaper does not reclaim it", async () => {
-    const table = await freshTable();
-    await enqueue(table, "a1", { x: 1 });
-    const store = new MssqlStore({ pool, table });
-
-    const claimed = await store.claimBatch(10);
-    expect(claimed).toHaveLength(1);
-
-    await store.markFailed(claimed[0]!.id, null, "dead");
-
-    // Verify the row is truly status=4 (dead) on disk.
-    const result = await pool
-      .request()
-      .input("id", mssql.BigInt, claimed[0]!.id)
-      .query(`SELECT status FROM [dbo].[${table}] WHERE id = @id`);
-    const row = (result.recordset as Array<{ status: number }>)[0]!;
-    expect(row.status).toBe(4);
-
-    // Wind claimed_at back so the reaper window would otherwise reclaim
-    // any processing row — but dead(4) is terminal and must be ignored.
-    await pool
-      .request()
-      .input("id", mssql.BigInt, claimed[0]!.id)
-      .query(
-        `UPDATE [dbo].[${table}]
-         SET    claimed_at = DATEADD(MILLISECOND, -120000, SYSUTCDATETIME())
-         WHERE  id = @id`,
-      );
-
-    const reclaimed = await store.claimBatch(10);
-    expect(reclaimed).toHaveLength(0);
-  });
-
   it("markFailed(null, 'failed') throws TypeError mentioning the hot loop", async () => {
     const table = await freshTable();
     await enqueue(table, "a1", { x: 1 });
@@ -309,55 +214,6 @@ describe("MssqlStore against real SQL Server 2022", () => {
     // into markFailed and backpressure events will silently exhaust the
     // maxAttempts budget.
     expect(second[0]?.attempts).toBe(0);
-  });
-
-  it("purgeDone deletes only done(2) rows and leaves pending ones untouched", async () => {
-    const table = await freshTable();
-    // 3 rows we will mark done, 2 we leave pending.
-    await enqueue(table, "agg-d1", { d: 1 });
-    await enqueue(table, "agg-d2", { d: 2 });
-    await enqueue(table, "agg-d3", { d: 3 });
-    await enqueue(table, "agg-p1", { p: 1 });
-    await enqueue(table, "agg-p2", { p: 2 });
-
-    const store = new MssqlStore({ pool, table });
-
-    // Claim and ack the first three — those become status=2.
-    const claimed = await store.claimBatch(3);
-    expect(claimed).toHaveLength(3);
-    await store.markDone(claimed.map((r) => r.id));
-
-    // olderThanMs:0 → cutoff is "now", every done row qualifies.
-    const purged = await store.purgeDone({ olderThanMs: 0, batchSize: 10 });
-    expect(purged).toBe(3);
-
-    const result = await pool
-      .request()
-      .query(`SELECT COUNT(*) AS n FROM [dbo].[${table}]`);
-    const remaining = (result.recordset as Array<{ n: number }>)[0]!.n;
-    expect(remaining).toBe(2);
-  });
-
-  it("purgeDone never touches dead(4) rows", async () => {
-    const table = await freshTable();
-    await enqueue(table, "agg-dead", { d: 1 });
-    const store = new MssqlStore({ pool, table });
-
-    const claimed = await store.claimBatch(10);
-    expect(claimed).toHaveLength(1);
-    await store.markFailed(claimed[0]!.id, null, "dead");
-
-    const purged = await store.purgeDone({ olderThanMs: 0, batchSize: 10 });
-    // purgeDone targets ONLY status=2; dead must survive — operators rely
-    // on dead-letter rows persisting for forensic / replay workflows.
-    expect(purged).toBe(0);
-
-    const result = await pool
-      .request()
-      .input("id", mssql.BigInt, claimed[0]!.id)
-      .query(`SELECT status FROM [dbo].[${table}] WHERE id = @id`);
-    const row = (result.recordset as Array<{ status: number }>)[0];
-    expect(row?.status).toBe(4);
   });
 
   it("BIGINT id is returned as a numeric string usable directly in markDone", async () => {

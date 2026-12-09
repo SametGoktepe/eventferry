@@ -46,55 +46,8 @@ describe.each([
     }
   }
 
-  it("enqueues inside a transaction and claims the row", async () => {
-    const table = await freshTable();
-    await enqueue(table, "a1", { x: 1 });
-
-    const store = new MysqlStore({ pool, table });
-    const claimed = await store.claimBatch(10);
-
-    expect(claimed).toHaveLength(1);
-    expect(claimed[0]?.aggregateId).toBe("a1");
-    expect(claimed[0]?.payload).toEqual({ x: 1 });
-    expect(claimed[0]?.status).toBe("processing");
-  });
-
-  it("a rolled-back transaction enqueues nothing", async () => {
-    const table = await freshTable();
-    const store = new MysqlStore({ pool, table });
-    const conn = await pool.getConnection();
-    try {
-      await conn.beginTransaction();
-      await store.enqueue(conn, {
-        topic: "t",
-        aggregateType: "order",
-        aggregateId: "a1",
-        payload: {},
-      });
-      await conn.rollback();
-    } finally {
-      conn.release();
-    }
-    expect(await store.claimBatch(10)).toHaveLength(0);
-  });
-
-  it("enforces strict head-of-aggregate ordering", async () => {
-    const table = await freshTable();
-    await enqueue(table, "agg", { n: 1 });
-    await enqueue(table, "agg", { n: 2 });
-
-    const store = new MysqlStore({ pool, table });
-    const first = await store.claimBatch(10);
-    expect(first).toHaveLength(1); // only the head, not both
-    expect(first[0]?.payload).toEqual({ n: 1 });
-
-    expect(await store.claimBatch(10)).toHaveLength(0); // successor blocked
-
-    await store.markDone([first[0]!.id]);
-    const second = await store.claimBatch(10);
-    expect(second).toHaveLength(1);
-    expect(second[0]?.payload).toEqual({ n: 2 });
-  });
+  // Enqueue/claim, rollback and head-of-aggregate ordering are covered by
+  // the shared conformance kit (mysql-conformance.integration.test.ts).
 
   it("reclaims a row stuck in processing past the claim timeout (reaper)", async () => {
     const table = await freshTable();
