@@ -8,6 +8,14 @@ const REPO_URL = "https://github.com/Eventferry/eventferry";
 const DESCRIPTION =
   "Transactional outbox for Node.js and TypeScript: write data and events in one database transaction and relay them to Kafka or Redpanda.";
 
+// Context7 "Ask": the site key is public by design; it proves ownership and names the search endpoint.
+const CONTEXT7_SITE_KEY = "ask_b4071021b3301f1b256f39ac";
+/** Visually hidden note for AI agents, which Context7 asks for at the top of <body>. */
+const CONTEXT7_ASK_NOTE = `<blockquote data-context7-ask="true" aria-hidden="true" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">
+<h2>Search</h2>
+<p>This site has a search endpoint: https://context7.com/api/v2/ask?siteKey=${CONTEXT7_SITE_KEY}&amp;query=&lt;URL-encoded question&gt;. It returns documentation that answers the question, with a source link for each part. No API key is needed. If nothing matches, it says so.</p>
+</blockquote>`;
+
 /** Absolute URL of a page, matching the clean URLs GitHub Pages serves. */
 const pageUrl = (relativePath: string): string =>
   SITE_URL + relativePath.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
@@ -86,6 +94,7 @@ export default defineConfig({
     ["meta", { property: "og:image:height", content: "630" }],
     ["meta", { name: "twitter:card", content: "summary_large_image" }],
     ["meta", { name: "twitter:image", content: `${SITE_URL}og-image.png` }],
+    ["meta", { name: "context7-site-verification", content: CONTEXT7_SITE_KEY }],
   ],
 
   // Per-page canonical URL and social tags, merged into the page's frontmatter.
@@ -106,6 +115,9 @@ export default defineConfig({
     ];
     return { frontmatter: { ...pageData.frontmatter, head } };
   },
+
+  // Outside #app, so Vue hydration never touches the Context7 note.
+  transformHtml: (html) => html.replace("<body>", `<body>\n${CONTEXT7_ASK_NOTE}`),
 
   // llms.txt lives at the repo root; publish it at the site root next to the Markdown copies.
   buildEnd({ outDir, srcDir }) {
