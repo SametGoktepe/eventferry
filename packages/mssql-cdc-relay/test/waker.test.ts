@@ -138,7 +138,7 @@ vi.mock("mssql", () => {
   return { ...sql, default: sql };
 });
 
-// Imports must come AFTER vi.mock so the waker's `import * as mssql` binds
+// Imports must come AFTER vi.mock so the waker's `import mssql` binds
 // to the mocked module.
 import {
   MssqlCdcWaker,

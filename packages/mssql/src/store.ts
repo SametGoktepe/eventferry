@@ -6,7 +6,7 @@ import type {
   Tracing,
 } from "@eventferry/core";
 import { OUTBOX_STATUS_CODE } from "@eventferry/core";
-import * as mssql from "mssql";
+import mssql from "mssql";
 import { assertIdent } from "./ident.js";
 import { rowToRecord, type OutboxRow } from "./row.js";
 

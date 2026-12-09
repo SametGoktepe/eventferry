@@ -71,7 +71,7 @@
 
 import type { Logger, Waker } from "@eventferry/core";
 import { NoopLogger } from "@eventferry/core";
-import * as mssql from "mssql";
+import mssql from "mssql";
 import { assertIdent } from "./ident.js";
 import { compareLsn, lsnToHex } from "./lsn.js";
 
