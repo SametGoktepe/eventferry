@@ -136,11 +136,11 @@ importers:
         specifier: ^22.10.2
         version: 22.20.7
       '@types/pg':
-        specifier: ^8.11.10
-        version: 8.20.0
+        specifier: ^8.23.1
+        version: 8.23.1
       '@vlasky/zongji':
-        specifier: ^0.7.1
-        version: 0.7.1(@types/node@22.20.7)
+        specifier: ^0.9.0
+        version: 0.9.0(@types/node@22.20.7)
       kafkajs:
         specifier: ^2.2.4
         version: 2.2.4
@@ -151,11 +151,11 @@ importers:
         specifier: '>=3.23.1'
         version: 3.26.1(@types/node@22.20.7)
       pg:
-        specifier: ^8.22.0
-        version: 8.22.0
+        specifier: ^8.23.1
+        version: 8.23.1
       pg-logical-replication:
-        specifier: ^2.0.0
-        version: 2.5.0
+        specifier: ^2.6.0
+        version: 2.6.0
       testcontainers:
         specifier: ^10.0.0
         version: 10.28.0
@@ -316,14 +316,14 @@ importers:
         version: link:../core
     devDependencies:
       '@types/pg':
-        specifier: ^8.11.10
-        version: 8.20.0
+        specifier: ^8.23.1
+        version: 8.23.1
       pg:
-        specifier: ^8.22.0
-        version: 8.22.0
+        specifier: ^8.23.1
+        version: 8.23.1
       pg-logical-replication:
-        specifier: ^2.0.0
-        version: 2.5.0
+        specifier: ^2.6.0
+        version: 2.6.0
       tsup:
         specifier: ^8.3.5
         version: 8.5.1(postcss@8.5.34)(typescript@5.9.3)(yaml@2.9.0)
@@ -1161,8 +1161,8 @@ packages:
   '@types/node@22.20.7':
     resolution: {integrity: sha512-F/Mcc4pD3YwXQCG50hb8BjB5RmrOere6hge7n2XHf0V8tpkZOVEjwYv9Ql7n0MpMn8Bv7+q12P9w6UHsBm0Sfw==}
 
-  '@types/pg@8.20.0':
-    resolution: {integrity: sha512-bEPFOaMAHTEP1EzpvHTbmwR8UsFyHSKsRisLIHVMXnpNefSbGA1bD6CVy+qKjGSqmZqNqBDV2azOBo8TgkcVow==}
+  '@types/pg@8.23.1':
+    resolution: {integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==}
 
   '@types/readable-stream@4.0.23':
     resolution: {integrity: sha512-wwXrtQvbMHxCbBgjHaMGEmImFTQxxpfMOR/ZoQnXxB1woqkUbdLGFDgauo00Py9IudiaqSeiBiulSV9i6XIPig==}
@@ -1213,8 +1213,8 @@ packages:
     resolution: {integrity: sha512-803JbPT5sf1Dg6xse5VqoD1ju4S3ST7kJNaPApaFmPcoJSwzx//yM0AO7QaIHp54N+MJlZbZ7cc5ext4zC3o1g==}
     engines: {node: '>= 18.0'}
 
-  '@vlasky/zongji@0.7.1':
-    resolution: {integrity: sha512-LIgDW/GvHk4UZ15f3Bhxc7NqK0X5fdVsHyD4WCjvzA6oMfcB9C5qfr43Lc3QWw4Zld8WpoJ33nJPfYcM35Vx/w==}
+  '@vlasky/zongji@0.9.0':
+    resolution: {integrity: sha512-MF3HiPZLolUdU/jIcRw2qgwYvFQB14xNPCyU/cPMAvVyo4ogxqwpOmdIwdOw8YM0deC6DT/hAKcTlXQs5+sHvQ==}
     engines: {node: '>= 18.0'}
 
   abbrev@3.0.1:
@@ -2047,34 +2047,34 @@ packages:
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
 
-  pg-cloudflare@1.4.0:
-    resolution: {integrity: sha512-Vo7z/6rrQYxpNRylp4Tlob2elzbh+N/MOQbxFVWCxS7oEx6jF53GTJFxK2WWpKuBRkmiin4Mt+xofFDjx09R0A==}
+  pg-cloudflare@1.4.1:
+    resolution: {integrity: sha512-6PQbsFWZcp9EmJEwy5cGQ2La+AMWpP46lgbb8X+U/XsHIUweYDNCpeuKck5RxL2MdVFi7krbbEi5nX4Zh7JhrQ==}
 
-  pg-connection-string@2.14.0:
-    resolution: {integrity: sha512-XwWDGcLRGCXAR8F/AM5bG7Q+A3Wm2s6QeEjlOKZLlH3UYcguiqCWKyWXVag5TLTIjR7oOJUY8kcADaZgWPyLeg==}
+  pg-connection-string@2.14.1:
+    resolution: {integrity: sha512-qR3kGNPBLpCNtz0evbKA0Y/MRFXwSSdT+pTJvYp/bXTcReZbvX1kzF0IyTc1QnxqF7AZbOeBhNL8R5mYQZV/MA==}
 
   pg-int8@1.0.1:
     resolution: {integrity: sha512-WCtabS6t3c8SkpDBUlb1kjOs7l66xsGdKpIPZsg4wR+B3+u9UAum2odSsF9tnvxg80h4ZxLWMy4pRjOsFIqQpw==}
     engines: {node: '>=4.0.0'}
 
-  pg-logical-replication@2.5.0:
-    resolution: {integrity: sha512-5nzrBxiZBTRCWbu1wfzOVG2+BUPpcG+r8yUZW5ld+ia+kgSWwRxI3GukYp0f+/7L+3ecWuUnIMmEC4/CL8bGLg==}
-    engines: {node: '>=20.0.0'}
+  pg-logical-replication@2.6.0:
+    resolution: {integrity: sha512-50Wm6duN30iac91qZVrXwkL5DyrM9ZnDGZSE47Ev3wyRHZIl48UbzPvGqx48ObjGI7dSO5ORKfqxuAz8WrXQgQ==}
+    engines: {node: '>=22.0.0'}
 
   pg-pool@3.14.0:
     resolution: {integrity: sha512-gKtPkFdQPU3DksooVLi9LsjZxrsBUZIpa+7aVx+LV5pNh0KzP4Zleud2po+ConrxbuXGBJ6Hfer6hdgpIBpBaw==}
     peerDependencies:
       pg: '>=8.0'
 
-  pg-protocol@1.15.0:
-    resolution: {integrity: sha512-cq9sECI5s0+uPUXjbz8ioyPJni6RzsRib0US67i5IoTZKw8fNeYlVE7u8F4dG7vEJJtc5wdD1K189lCCUwqWTQ==}
+  pg-protocol@1.16.1:
+    resolution: {integrity: sha512-p9VOFMiHB/ZbJATetbg+99PxssTVSQRnyuPSQ67mN1+1KBOjZaZ83ZQzltnxPhJwSsC3nwVjJ10DVJlerbFzLg==}
 
   pg-types@2.2.0:
     resolution: {integrity: sha512-qTAAlrEsl8s4OiEQY69wDvcMIdQN6wdz5ojQiOy6YRMuynxenON0O5oCpJI6lshc6scgAY8qvJ2On/p+CXY0GA==}
     engines: {node: '>=4'}
 
-  pg@8.22.0:
-    resolution: {integrity: sha512-8wih1vVIBMxoUM2oB4soJsD9tDnDpLv4OXBJ+EJzFsvycD+lfyIreC2gGHq78f8jbLLt+bvlPTFdFZfJkOuzAA==}
+  pg@8.23.1:
+    resolution: {integrity: sha512-aL96AHANtWjPLDOLqnhx+ngp9+UK7ETEU8VJrDCGvsSSi/mGLcWYsS6Herg7lmaBJe4uwrfqsa7gTEFaSizDoQ==}
     engines: {node: '>= 16.0.0'}
     peerDependencies:
       pg-native: '>=3.0.1'
@@ -3686,10 +3686,10 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
-  '@types/pg@8.20.0':
+  '@types/pg@8.23.1':
     dependencies:
       '@types/node': 22.20.7
-      pg-protocol: 1.15.0
+      pg-protocol: 1.16.1
       pg-types: 2.2.0
 
   '@types/readable-stream@4.0.23':
@@ -3774,7 +3774,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
-  '@vlasky/zongji@0.7.1(@types/node@22.20.7)':
+  '@vlasky/zongji@0.9.0(@types/node@22.20.7)':
     dependencies:
       iconv-lite: 0.7.2
       mysql2: 3.26.1(@types/node@22.20.7)
@@ -4568,25 +4568,25 @@ snapshots:
 
   pathe@2.0.3: {}
 
-  pg-cloudflare@1.4.0:
+  pg-cloudflare@1.4.1:
     optional: true
 
-  pg-connection-string@2.14.0: {}
+  pg-connection-string@2.14.1: {}
 
   pg-int8@1.0.1: {}
 
-  pg-logical-replication@2.5.0:
+  pg-logical-replication@2.6.0:
     dependencies:
       eventemitter2: 6.4.9
-      pg: 8.22.0
+      pg: 8.23.1
     transitivePeerDependencies:
       - pg-native
 
-  pg-pool@3.14.0(pg@8.22.0):
+  pg-pool@3.14.0(pg@8.23.1):
     dependencies:
-      pg: 8.22.0
+      pg: 8.23.1
 
-  pg-protocol@1.15.0: {}
+  pg-protocol@1.16.1: {}
 
   pg-types@2.2.0:
     dependencies:
@@ -4596,15 +4596,15 @@ snapshots:
       postgres-date: 1.0.7
       postgres-interval: 1.2.0
 
-  pg@8.22.0:
+  pg@8.23.1:
     dependencies:
-      pg-connection-string: 2.14.0
-      pg-pool: 3.14.0(pg@8.22.0)
-      pg-protocol: 1.15.0
+      pg-connection-string: 2.14.1
+      pg-pool: 3.14.0(pg@8.23.1)
+      pg-protocol: 1.16.1
       pg-types: 2.2.0
       pgpass: 1.0.5
     optionalDependencies:
-      pg-cloudflare: 1.4.0
+      pg-cloudflare: 1.4.1
 
   pgpass@1.0.5:
     dependencies:
