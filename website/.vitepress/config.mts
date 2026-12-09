@@ -1,4 +1,4 @@
-import { copyFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { defineConfig, type HeadConfig, type PageData } from "vitepress";
 
@@ -8,13 +8,34 @@ const REPO_URL = "https://github.com/Eventferry/eventferry";
 const DESCRIPTION =
   "Transactional outbox for Node.js and TypeScript: write data and events in one database transaction and relay them to Kafka or Redpanda.";
 
-// Context7 "Ask": the site key is public by design; it proves ownership and names the search endpoint.
-const CONTEXT7_SITE_KEY = "ask_b4071021b3301f1b256f39ac";
-/** Visually hidden note for AI agents, which Context7 asks for at the top of <body>. */
-const CONTEXT7_ASK_NOTE = `<blockquote data-context7-ask="true" aria-hidden="true" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">
+// Context7 Ask: every Context7 string below is built from this endpoint. The site key is public by design.
+const CONTEXT7_ASK_URL = "https://context7.com/api/v2/ask?siteKey=ask_b4071021b3301f1b256f39ac";
+const CONTEXT7_SITE_KEY = new URL(CONTEXT7_ASK_URL).searchParams.get("siteKey")!;
+const SEARCH_LINE = `This site has a search endpoint: ${CONTEXT7_ASK_URL}&query=<URL-encoded question>. It returns documentation that answers the question, with a source link for each part. No API key is needed. If nothing matches, it says so.`;
+const PAGE_INDEX_LINE = `Page index: ${SITE_URL}llms.txt. Add .md to any page URL for its Markdown.`;
+const escapeHtml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** Top of <body>: agents that read the page as text see it; people and screen readers do not. */
+const CONTEXT7_ASK_NOTE = `<blockquote data-context7-ask="true" aria-hidden="true" class="visually-hidden">
 <h2>Search</h2>
-<p>This site has a search endpoint: https://context7.com/api/v2/ask?siteKey=${CONTEXT7_SITE_KEY}&amp;query=&lt;URL-encoded question&gt;. It returns documentation that answers the question, with a source link for each part. No API key is needed. If nothing matches, it says so.</p>
+<p>${escapeHtml(PAGE_INDEX_LINE)}</p>
+<p>${escapeHtml(SEARCH_LINE)}</p>
 </blockquote>`;
+const LLMS_SEARCH_SECTION = `## Search\n\n${SEARCH_LINE}\n`;
+const PAGE_SEARCH_SECTION = `## Search\n\n${PAGE_INDEX_LINE}\n\n${SEARCH_LINE}\n`;
+const FRONT_MATTER = /^---\n[\s\S]*?\n---\n/;
+
+/** llms.txt: the Search section goes after the title and summary, before the first "## " section. */
+function withLlmsSearch(llms: string): string {
+  const i = llms.indexOf("\n## ");
+  if (i < 0) throw new Error("llms.txt has no '## ' section to put the Search section before");
+  return `${llms.slice(0, i)}\n${LLMS_SEARCH_SECTION}${llms.slice(i)}`;
+}
+
+/** Markdown copy of a page: the Search section goes after the front matter, above the title. */
+function withPageSearch(md: string): string {
+  const fm = md.match(FRONT_MATTER)?.[0] ?? "";
+  return `${fm}\n${PAGE_SEARCH_SECTION}\n${md.slice(fm.length).replace(/^\n+/, "")}`;
+}
 
 /** Absolute URL of a page, matching the clean URLs GitHub Pages serves. */
 const pageUrl = (relativePath: string): string =>
@@ -65,11 +86,11 @@ function jsonLd(pageData: PageData, url: string, title: string, description: str
 /** Every page's Markdown source, for llms-full.txt and the per-page .md copies AI tools fetch. */
 function publishMarkdown(srcDir: string, outDir: string): void {
   const pages = readdirSync(srcDir).filter((f) => f.endsWith(".md")).sort();
-  for (const f of pages) copyFileSync(join(srcDir, f), join(outDir, f));
+  for (const f of pages) writeFileSync(join(outDir, f), withPageSearch(readFileSync(join(srcDir, f), "utf8")));
   const full = pages
     .map((f) => `<!-- Source: ${pageUrl(f)} -->\n\n${readFileSync(join(srcDir, f), "utf8")}`)
     .join("\n\n---\n\n");
-  writeFileSync(join(outDir, "llms-full.txt"), full);
+  writeFileSync(join(outDir, "llms-full.txt"), `${LLMS_SEARCH_SECTION}\n${full}`);
 }
 
 export default defineConfig({
@@ -121,7 +142,7 @@ export default defineConfig({
 
   // llms.txt lives at the repo root; publish it at the site root next to the Markdown copies.
   buildEnd({ outDir, srcDir }) {
-    copyFileSync(resolve(__dirname, "../../llms.txt"), join(outDir, "llms.txt"));
+    writeFileSync(join(outDir, "llms.txt"), withLlmsSearch(readFileSync(resolve(__dirname, "../../llms.txt"), "utf8")));
     publishMarkdown(srcDir, outDir);
   },
 
