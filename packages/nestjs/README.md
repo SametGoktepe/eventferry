@@ -18,7 +18,7 @@ wires an [eventferry](https://github.com/SametGoktepe/eventferry) store, a typed
 npm i @eventferry/nestjs @eventferry/core @eventferry/postgres @eventferry/kafka pg kafkajs
 ```
 
-`@nestjs/common` and `@nestjs/core` (10, 11 or 12) are peer dependencies. Swap
+`@nestjs/common` (10, 11 or 12) is the only peer dependency. Swap
 `@eventferry/postgres` + `pg` for `@eventferry/mysql` + `mysql2` or `@eventferry/mssql` + `mssql`.
 
 ## Usage
