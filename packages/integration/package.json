@@ -25,7 +25,7 @@
     "@types/pg": "^8.23.1",
     "@vlasky/zongji": "^0.9.0",
     "kafkajs": "^2.2.4",
-    "mssql": "^11.0.2",
+    "mssql": "^11.0.3",
     "mysql2": "^3.11.5",
     "pg": "^8.23.1",
     "pg-logical-replication": "^2.6.0",
