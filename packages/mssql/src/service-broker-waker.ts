@@ -59,7 +59,7 @@
 
 import type { Logger, Waker } from "@eventferry/core";
 import { NoopLogger } from "@eventferry/core";
-import * as mssql from "mssql";
+import mssql from "mssql";
 import { assertIdent, assertUrn } from "./ident.js";
 
 /** Base for all edition-refusal errors across this package's wakers. */

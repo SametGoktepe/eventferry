@@ -192,7 +192,7 @@ vi.mock("mssql", () => {
 });
 
 // Imports must come AFTER vi.mock so the mock is wired into the store's
-// `import * as mssql from "mssql"`.
+// `import mssql from "mssql"`.
 import { MssqlStore } from "../src/store.js";
 
 // Convenience: build a transaction that has already been "begun".
