@@ -26,7 +26,7 @@ The relay in `@eventferry/core` never talks to a database directly. It talks to 
 
 Cassandra and ScyllaDB are marked not recommended: without multi-partition ACID transactions the dual-write guarantee cannot be honored cleanly.
 
-Planned adapters share one conformance test suite, so behavior stays identical across databases: transactional enqueue, no double-claim under concurrent relays, per-aggregate ordering, the crash-recovery reaper, the retry to dead-letter lifecycle, and `purgeDone` retention.
+Every adapter, shipped or planned, must pass one shared conformance test suite, so behavior stays identical across databases: transactional enqueue, no double-claim under concurrent relays, per-aggregate ordering, the crash-recovery reaper, the retry to dead-letter lifecycle, and `purgeDone` retention.
 
 ---
 

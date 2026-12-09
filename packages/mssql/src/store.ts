@@ -188,11 +188,12 @@ function assertColumnLimits(
  *     rows, making the `NOT EXISTS` clause return TRUE incorrectly and
  *     breaking head-of-aggregate ordering. We deliberately BLOCK
  *     briefly on a competitor's `UPDLOCK` here.
- *   - The `UPDATE` outer reference REPEATS the lock hint set
- *     (`READCOMMITTEDLOCK, ROWLOCK, UPDLOCK`). Without this, on RCSI
- *     the `UPDATE`'s X-lock acquisition is decoupled from the CTE's
- *     `UPDLOCK`, and a concurrent claimer can sneak in between the
- *     CTE-fetch and UPDATE-acquire phases — duplicate claim.
+ *   - The `UPDATE` targets the CTE itself, so the hinted CTE scan is the
+ *     ONLY reference to the table: the rows it U-locks are the rows the
+ *     UPDATE converts to X, with no gap a concurrent claimer could use.
+ *     A second (joined) reference would need `UPDLOCK` without `READPAST`
+ *     and would wait on sibling claimers' rows — a deadlock (1205) under
+ *     concurrent relays.
  *   - `OPTION (MAXDOP 1)` — intra-query parallelism with
  *     `READPAST+UPDLOCK+ROWLOCK` has documented deadlock patterns; the
  *     claim scan is tiny (TOP @batchSize) so single-threaded execution
@@ -472,8 +473,11 @@ BEGIN TRY
     processed_at    DATETIME2(3)      NULL
   );
 
+  -- UPDATE the CTE itself: its READPAST scan must be the ONLY access path
+  -- to the table. A second (join) reference with UPDLOCK but no READPAST
+  -- waits on rows sibling claimers hold, and two claimers deadlock (1205).
   ;WITH claimable AS (
-      SELECT TOP (@batchSize) o.id
+      SELECT TOP (@batchSize) o.*
       FROM   ${this.qualifiedTable} AS o WITH (READCOMMITTEDLOCK, READPAST, UPDLOCK, ROWLOCK)
       WHERE  (
                 ${pendingPredicate}
@@ -493,18 +497,16 @@ BEGIN TRY
             )
       ORDER BY o.id
   )
-  UPDATE outer_o
+  UPDATE claimable
   SET    status     = 1,
          claimed_at = SYSUTCDATETIME(),
-         attempts   = CASE WHEN outer_o.status = 1 THEN outer_o.attempts + 1 ELSE outer_o.attempts END
+         attempts   = CASE WHEN status = 1 THEN attempts + 1 ELSE attempts END
   OUTPUT inserted.id,             inserted.message_id,    inserted.aggregate_type,
          inserted.aggregate_id,   inserted.topic,         inserted.[key],
          inserted.payload,        inserted.headers,       inserted.trace_id,
          inserted.status,         inserted.attempts,      inserted.next_retry_at,
          inserted.created_at,     inserted.processed_at
   INTO   @claimed
-  FROM   ${this.qualifiedTable} AS outer_o WITH (READCOMMITTEDLOCK, ROWLOCK, UPDLOCK)
-  JOIN   claimable c ON outer_o.id = c.id
   OPTION (MAXDOP 1);
 
   SELECT id, message_id, aggregate_type, aggregate_id, topic, [key],
@@ -574,11 +576,13 @@ END CATCH;
       }
     }
 
+    // FORCESEEK: touch only the acked rows. A scan U-locks every row it
+    // reads, including rows a concurrent claimBatch holds, and deadlocks it.
     const sql = `
 UPDATE o
 SET    status       = ${DONE},
        processed_at = SYSUTCDATETIME()
-FROM   ${this.qualifiedTable} AS o
+FROM   ${this.qualifiedTable} AS o WITH (FORCESEEK)
 JOIN   OPENJSON(@ids) WITH (id BIGINT '$') AS j
        ON o.id = j.id;
 `;

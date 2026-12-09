@@ -197,14 +197,14 @@ with a clean answer for all three pillars.
 - [x] Polling-only by default (MySQL has no `LISTEN/NOTIFY`)
 - [x] Binlog (row-based) streaming relay — `MysqlBinlogRelay` via `@vlasky/zongji`
 - [x] Documented fallback for older engines: `UPDATE ... ORDER BY id LIMIT n` + claim-token pattern with a one-time `claim_token` column. Covered in the package README's "Running on an older engine" section with the full claim path + caveats (throughput vs engine-floor trade-off).
-- [x] Passes the shared conformance kit on MySQL 8 **and** MariaDB 10.11 — integration suite parametrizes the `mysql-store` tests with `describe.each` against both engines. Caught a real MariaDB JSON-as-LONGTEXT driver-parity bug during the rollout (`row.ts` now defensively parses string payloads).
+- [x] Passes the shared conformance kit on MySQL 8 **and** MariaDB 10.11 — `mysql-conformance.integration.test.ts` runs it with `describe.each` against both engines. Caught a real MariaDB JSON-as-LONGTEXT driver-parity bug during the rollout (`row.ts` now defensively parses string payloads).
 
 ### SQL Server — `@eventferry/mssql` ✅ shipped
 - [x] `claimBatch` via the canonical CTE + `UPDATE ... OUTPUT inserted.* INTO @claimed` pattern with `WITH (READCOMMITTEDLOCK, READPAST, UPDLOCK, ROWLOCK)` table hints. RCSI-safe (`READCOMMITTEDLOCK` forces locking semantics even when `READ_COMMITTED_SNAPSHOT` is ON on the database). Server-side reaper window via `DATEADD(MILLISECOND, -@claimTimeoutMs, SYSUTCDATETIME())`. Strict head-of-aggregate ordering enforced by `NOT EXISTS` on `(aggregate_id, id)`.
 - [x] `createMigrationSql(table, { schema, useNativeJson })` — idempotent `IF OBJECT_ID(...)` guard, schema-qualified, three indexes (head-of-aggregate, filtered claim-ready, filtered done-retention). `useNativeJson` opt-in for SQL Server 2025+ / Azure SQL DB; default `NVARCHAR(MAX) CHECK (ISJSON(value) = 1)` for SQL Server 2016 SP1+ coverage.
 - [x] Polling-only relay (the standard `@eventferry/core` `Relay` works against `MssqlStore` unchanged). Sub-second latency with the default `pollIntervalMs: 250`.
 - [x] BIGINT id returned as JS string (tedious convention to avoid `Number.MAX_SAFE_INTEGER` precision loss). `payload` + `headers` always JSON.parse'd on read (`mssql` driver does not auto-parse, mirroring our MariaDB parity fix).
-- [x] Passes the conformance kit on real SQL Server 2022 via Testcontainers — strict head-of-aggregate ordering, concurrent-claim no-duplicates, reaper window, requeue without attempts++, BIGINT-as-string, unicode payload round-trip, `markFailed(null, 'failed')` TypeError.
+- [x] Passes the shared conformance kit on real SQL Server 2022 via Testcontainers, plus SQL Server-specific cases: requeue without attempts++, BIGINT-as-string, unicode payload round-trip, `markFailed(null, 'failed')` TypeError.
 - [ ] `Waker` via Query Notifications / Service Broker — deferred to v2. Service Broker via `mssql`/`tedious` ties up a pool connection indefinitely (`WAITFOR (RECEIVE ...)`), and maintained Node libraries for SSB are abandoned. Polling-only in v1; documented v2 path.
 - [ ] *(optional)* streaming relay over native CDC — deferred to a separate `@eventferry/mssql-cdc-relay` package. CDC requires SQL Server Agent (NOT available on Azure SQL Database — only Managed Instance and on-prem Windows).
 
@@ -255,15 +255,17 @@ with a clean answer for all three pillars.
 
 ## Cross-cutting: a shared conformance kit
 
-Before adding adapters, extract a database-agnostic **conformance test suite**
-(driven from `@eventferry/integration`) that every `@eventferry/<db>` package must pass:
+A database-agnostic **conformance test suite**
+([`packages/integration/test/conformance/store-conformance.ts`](./packages/integration/test/conformance/store-conformance.ts))
+that every `@eventferry/<db>` package must pass. It runs green against Postgres 16,
+MySQL 8, MariaDB 10.11 and SQL Server 2022:
 
-- [ ] transactional enqueue is atomic with the business write (rollback drops the event)
-- [ ] `claimBatch` never double-claims under N concurrent relays
-- [ ] strict per-aggregate ordering holds
-- [ ] the reaper reclaims rows stuck in `processing` past the visibility timeout
-- [ ] retry/backoff → `dead` / DLQ lifecycle is honored
-- [ ] `purgeDone` retention removes only published rows
+- [x] transactional enqueue is atomic with the business write (rollback drops the event)
+- [x] `claimBatch` never double-claims under N concurrent relays
+- [x] strict per-aggregate ordering holds
+- [x] the reaper reclaims rows stuck in `processing` past the visibility timeout
+- [x] retry/backoff → `dead` / DLQ lifecycle is honored
+- [x] `purgeDone` retention removes only published rows
 
 This guarantees **identical behavior across databases** and turns "add a database"
 into "implement the store + make the kit green."
@@ -282,6 +284,15 @@ Want a database that isn't here yet? Open an issue describing your engine and
 version, or start an adapter using `@eventferry/postgres` as the reference
 implementation →
 [github.com/SametGoktepe/eventferry/issues](https://github.com/SametGoktepe/eventferry/issues).
+
+**A new adapter must pass the [shared conformance kit](#cross-cutting-a-shared-conformance-kit)
+before it ships.** Add `packages/integration/test/<db>-conformance.integration.test.ts`:
+implement `ConformanceTarget` (fresh outbox and business tables, a business write
+plus `enqueue` in one transaction, and a raw read of a row's status) and call
+`describeStoreConformance`. The three shipped files
+(`postgres-`, `mysql-` and `mssql-conformance.integration.test.ts`) are worked
+examples. Run it with `pnpm test:integration` (needs Docker). A failing case is an
+adapter bug: fix the store, do not weaken the case.
 
 ---
 
