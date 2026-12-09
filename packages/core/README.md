@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@eventferry/core.svg)](https://www.npmjs.com/package/@eventferry/core)
 
-The DB- and broker-agnostic **engine** of [eventferry](https://github.com/SametGoktepe/eventferry) —
+The DB- and broker-agnostic **engine** of [eventferry](https://github.com/Eventferry/eventferry) —
 a transactional outbox toolkit for PostgreSQL / MySQL / MariaDB / MSSQL + Kafka/Redpanda. Zero runtime dependencies.
 
 Contains the `Relay` loop (claim → publish → ack, with retries, backoff, and DLQ
@@ -41,7 +41,7 @@ const relay = new Relay({
 await relay.start();
 ```
 
-📖 **Full documentation:** [github.com/SametGoktepe/eventferry](https://github.com/SametGoktepe/eventferry#readme)
+📖 **Full documentation:** [github.com/Eventferry/eventferry](https://github.com/Eventferry/eventferry#readme)
 
 ## License
 

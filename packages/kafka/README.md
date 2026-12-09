@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@eventferry/kafka.svg)](https://www.npmjs.com/package/@eventferry/kafka)
 
-The **Kafka / Redpanda publisher** for [eventferry](https://github.com/SametGoktepe/eventferry) —
+The **Kafka / Redpanda publisher** for [eventferry](https://github.com/Eventferry/eventferry) —
 a transactional outbox toolkit for PostgreSQL / MySQL / MariaDB / MSSQL + Kafka/Redpanda.
 
 One `KafkaPublisher` over two interchangeable drivers — `kafkajs` (pure JS) and
@@ -648,7 +648,7 @@ new KafkaPublisher({
 
 `connect()` opens an admin, runs `listTopics`, and throws a single descriptive error naming **every** missing topic. The admin is always closed (success or failure). Skip the check entirely with an empty list or by omitting the option.
 
-📖 **Full documentation:** [github.com/SametGoktepe/eventferry](https://github.com/SametGoktepe/eventferry#readme)
+📖 **Full documentation:** [github.com/Eventferry/eventferry](https://github.com/Eventferry/eventferry#readme)
 
 ## License
 

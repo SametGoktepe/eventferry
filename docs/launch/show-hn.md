@@ -22,7 +22,7 @@ Show HN: Eventferry – Postgres/MySQL/SQL Server to Kafka outbox for Node.js
 ## URL
 
 ```
-https://github.com/SametGoktepe/eventferry
+https://github.com/Eventferry/eventferry
 ```
 
 ## First comment
@@ -48,7 +48,7 @@ Post this as a comment right after submitting. Fill the one placeholder or delet
 > - The MySQL binlog relay doesn't persist its position yet, so after a restart you drain older pending rows with one polling pass.
 > - It's a publisher, not a consumer framework, and Kafka-protocol only. MongoDB is on the roadmap, not shipped.
 >
-> To try it: `examples/postgres-kafka` in the repo runs Postgres + Redpanda in Docker (`docker compose up -d --wait && npm install && npm start`). Docs: https://sametgoktepe.github.io/eventferry/
+> To try it: `examples/postgres-kafka` in the repo runs Postgres + Redpanda in Docker (`docker compose up -d --wait && npm install && npm start`). Docs: https://eventferry.github.io/eventferry/
 >
 > It's early: few users so far, and I'd value criticism of the ordering and recovery design most. Happy to answer questions.
 
@@ -56,7 +56,7 @@ Post this as a comment right after submitting. Fill the one placeholder or delet
 
 Likely questions, with answers taken from the docs. Paraphrase rather than paste.
 
-**"Why not just use Debezium?"** If you already run Kafka Connect, or need CDC from tables you don't own, use Debezium. eventferry is for a Node.js service that owns both the write and the event and doesn't want a JVM service for it. Details: https://sametgoktepe.github.io/eventferry/eventferry-vs-debezium
+**"Why not just use Debezium?"** If you already run Kafka Connect, or need CDC from tables you don't own, use Debezium. eventferry is for a Node.js service that owns both the write and the event and doesn't want a JVM service for it. Details: https://eventferry.github.io/eventferry/eventferry-vs-debezium
 
 **"How is this different from pg-boss / BullMQ?"** Those are job queues. They don't publish to Kafka, and a BullMQ job written to Redis isn't part of your SQL transaction, so it reintroduces the dual write.
 

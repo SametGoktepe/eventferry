@@ -76,7 +76,7 @@ MySQL and SQL Server exports carry a `Mysql*` / `Mssql*` prefix here
 For a lean production install that targets one database, use the individual
 `@eventferry/*` packages instead.
 
-📖 **Full documentation:** [github.com/SametGoktepe/eventferry](https://github.com/SametGoktepe/eventferry#readme)
+📖 **Full documentation:** [github.com/Eventferry/eventferry](https://github.com/Eventferry/eventferry#readme)
 
 ## License
 

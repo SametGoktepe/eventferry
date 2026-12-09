@@ -283,7 +283,7 @@ serializer additions are tracked separately. Kafka-specific feature work lives i
 Want a database that isn't here yet? Open an issue describing your engine and
 version, or start an adapter using `@eventferry/postgres` as the reference
 implementation →
-[github.com/SametGoktepe/eventferry/issues](https://github.com/SametGoktepe/eventferry/issues).
+[github.com/Eventferry/eventferry/issues](https://github.com/Eventferry/eventferry/issues).
 
 **A new adapter must pass the [shared conformance kit](#cross-cutting-a-shared-conformance-kit)
 before it ships.** Add `packages/integration/test/<db>-conformance.integration.test.ts`:
@@ -540,4 +540,4 @@ Pick any unchecked `[ ]` from Phase A or B. Each item has acceptance criteria
 in the matching `docs/kafka-gap-analysis/<domain>.md` file (internal, gitignored)
 or can be inferred from the matrix above. Open an issue referencing this
 roadmap and the domain file you're tackling →
-[github.com/SametGoktepe/eventferry/issues](https://github.com/SametGoktepe/eventferry/issues).
+[github.com/Eventferry/eventferry/issues](https://github.com/Eventferry/eventferry/issues).

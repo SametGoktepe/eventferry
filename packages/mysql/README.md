@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@eventferry/mysql.svg)](https://www.npmjs.com/package/@eventferry/mysql)
 
-The **MySQL / MariaDB store** for [eventferry](https://github.com/SametGoktepe/eventferry) —
+The **MySQL / MariaDB store** for [eventferry](https://github.com/Eventferry/eventferry) —
 a transactional outbox toolkit for relational databases + Kafka/Redpanda.
 
 Provides:
@@ -258,7 +258,7 @@ async function claimBatchLegacy(pool, table, batchSize, claimTimeoutMs = 60_000)
 - **Correctness** — Race-free. The UPDATE's row-locking acquires exclusive locks on the targeted rows; concurrent claim losers re-evaluate the subquery on their next attempt and pick up different rows.
 - **Maintenance** — Not covered by the package's test suite. If you ship this in production, integration-test it against your engine version.
 
-This pattern is referenced from the [roadmap](https://github.com/SametGoktepe/eventferry/blob/main/ROADMAP.md#mysql--mariadb--eventferrymysql--shipped) under "documented fallback for older engines."
+This pattern is referenced from the [roadmap](https://github.com/Eventferry/eventferry/blob/main/ROADMAP.md#mysql--mariadb--eventferrymysql--shipped) under "documented fallback for older engines."
 
 ## What's still not in this package
 
@@ -277,7 +277,7 @@ your own cron):
 await store.purgeDone({ olderThanMs: 7 * 24 * 60 * 60 * 1000 }); // 7 days
 ```
 
-📖 **Full documentation:** [github.com/SametGoktepe/eventferry](https://github.com/SametGoktepe/eventferry#readme)
+📖 **Full documentation:** [github.com/Eventferry/eventferry](https://github.com/Eventferry/eventferry#readme)
 
 ## License
 

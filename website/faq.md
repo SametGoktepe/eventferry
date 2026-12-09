@@ -158,7 +158,7 @@ It is the conventional name in the pattern's literature ([Pat Helland's "Life Be
 
 ## Where's the changelog?
 
-Each package ships a `CHANGELOG.md` in its npm tarball and in the repository, for example [`packages/kafka/CHANGELOG.md`](https://github.com/SametGoktepe/eventferry/blob/main/packages/kafka/CHANGELOG.md). Releases are cut through Changesets.
+Each package ships a `CHANGELOG.md` in its npm tarball and in the repository, for example [`packages/kafka/CHANGELOG.md`](https://github.com/Eventferry/eventferry/blob/main/packages/kafka/CHANGELOG.md). Releases are cut through Changesets.
 
 ---
 
@@ -170,4 +170,4 @@ Yes. The packages are TypeScript-first and ship compiled ESM and CommonJS builds
 
 ## Are there examples I can copy?
 
-There is a runnable [PostgreSQL to Kafka example](https://github.com/SametGoktepe/eventferry/tree/main/examples/postgres-kafka) in the repository, and [Getting Started](/getting-started) walks through a setup step by step. The [integration test suite](https://github.com/SametGoktepe/eventferry/tree/main/packages/integration) exercises each supported database and broker against real containers; it needs Docker (`pnpm test:integration`).
+There is a runnable [PostgreSQL to Kafka example](https://github.com/Eventferry/eventferry/tree/main/examples/postgres-kafka) in the repository, and [Getting Started](/getting-started) walks through a setup step by step. The [integration test suite](https://github.com/Eventferry/eventferry/tree/main/packages/integration) exercises each supported database and broker against real containers; it needs Docker (`pnpm test:integration`).

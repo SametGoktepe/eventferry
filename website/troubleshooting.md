@@ -228,11 +228,11 @@ Common cases:
 
 ## "I don't see my issue here"
 
-[Open an issue](https://github.com/SametGoktepe/eventferry/issues) with:
+[Open an issue](https://github.com/Eventferry/eventferry/issues) with:
 
 - Package names and versions (for example `@eventferry/kafka`).
 - Reproducer (minimal code + container setup if possible).
 - The full error message and any relevant log lines.
 - What you've already tried.
 
-The [integration test suite](https://github.com/SametGoktepe/eventferry/tree/main/packages/integration) runs against real databases and brokers and shows working setups. If your configuration differs from what is tested there, start by comparing.
+The [integration test suite](https://github.com/Eventferry/eventferry/tree/main/packages/integration) runs against real databases and brokers and shows working setups. If your configuration differs from what is tested there, start by comparing.

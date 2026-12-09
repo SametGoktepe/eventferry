@@ -130,7 +130,7 @@ npm i @eventferry/mssql-cdc-relay @eventferry/mssql mssql
 - `createCdcEnablementSql` — idempotent DDL to enable CDC and create the watermark table.
 - LSN helpers (`compareLsn`, `lsnToHex`, `lsnFromHex`, `ZERO_LSN`) and the typed errors the waker raises (`MssqlCdcRetentionOverrunError`, `MssqlCdcCaptureDisabledError`, `MssqlCdcWatermarkMissingError`, `MssqlCdcUnsupportedEngineError`, `MssqlCdcReadOnlyReplicaError`, `MssqlCdcStuckError`; exported since 2.1.0).
 
-**When NOT:** Azure SQL Database does not support this waker (see the [package README](https://github.com/SametGoktepe/eventferry/tree/main/packages/mssql-cdc-relay)). It also needs SQL Server Agent running. Use `MssqlServiceBrokerWaker` or plain polling there.
+**When NOT:** Azure SQL Database does not support this waker (see the [package README](https://github.com/Eventferry/eventferry/tree/main/packages/mssql-cdc-relay)). It also needs SQL Server Agent running. Use `MssqlServiceBrokerWaker` or plain polling there.
 
 ---
 

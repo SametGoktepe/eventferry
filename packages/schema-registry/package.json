@@ -45,11 +45,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/SametGoktepe/eventferry.git",
+    "url": "git+https://github.com/Eventferry/eventferry.git",
     "directory": "packages/schema-registry"
   },
-  "homepage": "https://sametgoktepe.github.io/eventferry/",
-  "bugs": "https://github.com/SametGoktepe/eventferry/issues",
+  "homepage": "https://eventferry.github.io/eventferry/",
+  "bugs": "https://github.com/Eventferry/eventferry/issues",
   "engines": {
     "node": ">=18"
   },

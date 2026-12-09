@@ -5,7 +5,7 @@ description: "eventferry roadmap: PostgreSQL, MySQL/MariaDB and SQL Server outbo
 
 # Roadmap
 
-What's shipped, what's planned, and what's explicitly out of scope. This page is a summary. The full plan, with per-database design notes and the Kafka adapter phases, lives in [ROADMAP.md](https://github.com/SametGoktepe/eventferry/blob/main/ROADMAP.md) in the repository.
+What's shipped, what's planned, and what's explicitly out of scope. This page is a summary. The full plan, with per-database design notes and the Kafka adapter phases, lives in [ROADMAP.md](https://github.com/Eventferry/eventferry/blob/main/ROADMAP.md) in the repository.
 
 ---
 
@@ -128,7 +128,7 @@ These get built when someone needs them and is willing to pilot:
 - **Open an issue** with your use case and what you've already tried. Concrete user stories move items up the queue.
 - **Submit a PR** for additions. For anything non-trivial, open an issue first so the design can be agreed before you write code.
 
-Issues and PRs go to [github.com/SametGoktepe/eventferry](https://github.com/SametGoktepe/eventferry/issues).
+Issues and PRs go to [github.com/Eventferry/eventferry](https://github.com/Eventferry/eventferry/issues).
 
 ---
 

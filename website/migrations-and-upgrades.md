@@ -21,7 +21,7 @@ import { createMigrationSql } from "@eventferry/postgres";  // or @eventferry/my
 await pool.query(createMigrationSql("outbox"));
 ```
 
-`createMigrationSql(table)` returns the DDL for the table and its indexes as a single string. Run it once per environment through your existing migration tool (Prisma, Drizzle, Kysely, plain `pg`, and so on). eventferry never runs migrations itself. SQL Server runs the string as a batch (`pool.request().batch(...)`); see [`@eventferry/mssql`](https://github.com/SametGoktepe/eventferry/tree/main/packages/mssql) for its schema and native JSON options.
+`createMigrationSql(table)` returns the DDL for the table and its indexes as a single string. Run it once per environment through your existing migration tool (Prisma, Drizzle, Kysely, plain `pg`, and so on). eventferry never runs migrations itself. SQL Server runs the string as a batch (`pool.request().batch(...)`); see [`@eventferry/mssql`](https://github.com/Eventferry/eventferry/tree/main/packages/mssql) for its schema and native JSON options.
 
 ### Re-running the migration
 

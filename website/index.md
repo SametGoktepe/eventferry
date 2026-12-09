@@ -20,7 +20,7 @@ hero:
       link: /transactional-outbox-nodejs
     - theme: alt
       text: View on GitHub
-      link: https://github.com/SametGoktepe/eventferry
+      link: https://github.com/Eventferry/eventferry
 
 features:
   - title: Atomic
@@ -74,4 +74,4 @@ npm i @eventferry/core @eventferry/mssql @eventferry/kafka mssql kafkajs
 - **SQL Server / Azure SQL:** [SQL Server CDC to Kafka in Node.js](/sql-server-cdc-to-kafka).
 - **Comparing options?** [eventferry vs Debezium vs other outbox libraries](/eventferry-vs-debezium).
 
-eventferry is MIT-licensed. Source, issues and releases are on [GitHub](https://github.com/SametGoktepe/eventferry); packages are published under the [`@eventferry`](https://www.npmjs.com/search?q=%40eventferry) scope on npm.
+eventferry is MIT-licensed. Source, issues and releases are on [GitHub](https://github.com/Eventferry/eventferry); packages are published under the [`@eventferry`](https://www.npmjs.com/search?q=%40eventferry) scope on npm.

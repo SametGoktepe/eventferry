@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@eventferry/all.svg)](https://www.npmjs.com/package/@eventferry/all)
 
-The **meta-package** for [eventferry](https://github.com/SametGoktepe/eventferry) —
+The **meta-package** for [eventferry](https://github.com/Eventferry/eventferry) —
 a transactional outbox toolkit for PostgreSQL, MySQL, or SQL Server + Kafka /
 Redpanda / MSK. Installs and re-exports **the entire eventferry surface** from a
 single entry point.
@@ -109,7 +109,7 @@ Use `@eventferry/all` for **demos, examples, polyglot monorepos, and
 exploration** — where the convenience of one import line outweighs the cost of
 shipping every adapter.
 
-📖 **Full documentation:** [github.com/SametGoktepe/eventferry](https://github.com/SametGoktepe/eventferry#readme)
+📖 **Full documentation:** [github.com/Eventferry/eventferry](https://github.com/Eventferry/eventferry#readme)
 
 ## License
 
